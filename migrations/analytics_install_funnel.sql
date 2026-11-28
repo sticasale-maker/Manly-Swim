@@ -50,17 +50,23 @@ begin
     raise exception 'not authorised';
   end if;
 
-  with ev as (
-    select ae.device_id, ae.event, ae.props, ae.pwa
+  -- NARROW on purpose (29 Nov 2026): the anon role has a 3 s statement_timeout, and
+  -- copying props for every event in a long window is what made analytics_summary miss
+  -- it. Only the two props this report reads are pulled out, and only on their events.
+  with ev as materialized (
+    select ae.device_id, ae.event, ae.pwa,
+           -- Compared as text, never cast: a cast would throw on any unexpected
+           -- value, and this is the one prop written by client code.
+           (ae.event = 'app_open' and (ae.props->>'inapp') = 'true')            as inapp_open,
+           case when ae.event in ('a2hs_shown', 'a2hs_dismissed', 'a2hs_cta')
+                then coalesce(ae.props->>'variant', '?') end                    as variant
     from analytics_events ae
     where ae.created_at >= now() - (p_days * interval '1 day')
   ),
   dev as (                                        -- one row per device
     select ev.device_id,
            bool_or(coalesce(ev.pwa, false))                                  as ever_pwa,
-           -- Compared as text, never cast: a cast would throw on any unexpected
-           -- value, and this is the one prop written by client code.
-           bool_or(ev.event = 'app_open' and (ev.props->>'inapp') = 'true')   as ever_inapp,
+           bool_or(ev.inapp_open)                                             as ever_inapp,
            bool_or(ev.event = 'a2hs_shown')                                   as saw_prompt,
            bool_or(ev.event = 'a2hs_dismissed')                               as dismissed,
            bool_or(ev.event = 'a2hs_cta')                                     as tapped
@@ -78,12 +84,12 @@ begin
     from dev
   ),
   variants as (
-    select coalesce(ev.props->>'variant', '?')                                        as variant,
+    select ev.variant                                                                  as variant,
            count(distinct ev.device_id) filter (where ev.event = 'a2hs_shown')::int     as shown,
            count(distinct ev.device_id) filter (where ev.event = 'a2hs_dismissed')::int as dismissed,
            count(distinct ev.device_id) filter (where ev.event = 'a2hs_cta')::int       as tapped
     from ev
-    where ev.event in ('a2hs_shown', 'a2hs_dismissed', 'a2hs_cta')
+    where ev.variant is not null
     group by 1                                    -- position 1 is the coalesce, not an aggregate
   )
   select jsonb_build_object(
