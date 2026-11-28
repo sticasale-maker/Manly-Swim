@@ -6926,12 +6926,16 @@ const SWIM_CONFIG_TTL  = 60 * 60 * 1000; // 1 hour
   }
   function el(id) { return document.getElementById(id); }
 
-  async function rpc(fn, body) {
+  // One retry on HTTP 500 (29 Nov 2026): the anon role has a 3 s statement_timeout,
+  // and the long ranges (90 days, All time) can miss it on a cold cache. The first
+  // attempt warms the cache, so the retry normally lands well inside the limit.
+  async function rpc(fn, body, retried) {
     var r = await fetch(sbURL() + '/rest/v1/rpc/' + fn, {
       method: 'POST',
       headers: { 'apikey': sbKEY(), 'Authorization': 'Bearer ' + sbKEY(), 'Content-Type': 'application/json' },
       body: JSON.stringify(body || {})
     });
+    if (r.status === 500 && !retried) return rpc(fn, body, true);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }
