@@ -13,6 +13,8 @@
 --   * firsts takes min(created_at) and converts afterwards, which the
 --     (device_id, created_at) index answers. Same date, because local date never
 --     goes backwards as time goes forwards, DST included.
+--   * (second pass, after the timing probe) the window-wide distinct counts use
+--     GROUP BY instead of count(distinct). See the comment at 'totals'.
 -- The source as it was before this file is kept at the bottom, commented, for rollback.
 --
 -- HOW TO RUN: paste this whole file into the Supabase SQL editor and Run.
@@ -65,12 +67,15 @@ begin
     'range_days', p_days,
     'since',      p_since,                 -- the floor actually applied
     'from_day',   v_fromday,               -- first day the numbers below cover
-    'totals', (select jsonb_build_object(
-                 'events',      count(*),
-                 'sessions',    count(distinct session_id),
-                 'devices',     count(distinct device_id),
+    -- Distinct counts over the whole window go through GROUP BY (an in-memory hash)
+    -- rather than count(distinct), which sorts: 111k sessions took 8.4 s that way
+    -- against the anon role's 3 s statement_timeout (probe, 29 Nov 2026).
+    'totals', jsonb_build_object(
+                 'events',      (select count(*) from ev),
+                 'sessions',    (select count(*) from (select session_id from ev where session_id is not null group by session_id) x),
+                 'devices',     (select count(*) from (select device_id from ev where device_id is not null group by device_id) x),
                  'new_devices', (select count(*) from firsts where first_day >= v_fromday)
-               ) from ev),
+               ),
     'stickiness', jsonb_build_object(
         'dau', (select count(distinct device_id) from analytics_events
                  where created_at >= greatest(now() - interval '1 day',  v_floor)),
@@ -90,8 +95,11 @@ begin
     'modes', (select coalesce(jsonb_agg(jsonb_build_object('mode', mode, 'n', n) order by n desc), '[]'::jsonb)
               from (select mode, count(*) n from ev where mode is not null group by 1) t),
     'sources', (select coalesce(jsonb_agg(jsonb_build_object('source', source, 'devices', devices) order by devices desc), '[]'::jsonb)
-              from (select source, count(distinct device_id) devices
-                    from ev where event = 'app_open' group by 1) t)
+              from (select source, count(*) devices
+                    from (select source, device_id from ev
+                          where event = 'app_open' and device_id is not null
+                          group by source, device_id) sd
+                    group by source) t)
   ) into result;
 
   return result;
