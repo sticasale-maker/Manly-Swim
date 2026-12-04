@@ -26339,6 +26339,8 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       ".aa-phead{display:flex;align-items:center;gap:6px;}" +
       ".aa-ptitle{flex:1;min-width:0;font-size:13px;font-weight:600;color:var(--text,#113541);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
       ".aa-pbadge{font-size:9px;font-weight:700;letter-spacing:.4px;padding:1px 5px;border-radius:5px;flex-shrink:0;}" +
+      ".aa-freq-once{color:#6a2f9a;background:rgba(123,63,168,.16);}.aa-freq-daily{color:#0d6b65;background:rgba(15,123,116,.15);}" +
+      ".aa-tl-freq{display:inline-block;font-size:8.5px;font-weight:700;letter-spacing:.3px;padding:0 4px;border-radius:4px;margin-right:4px;vertical-align:1px;}" +
       ".aa-pexc{font-size:11px;color:var(--dim,#4a5f6e);line-height:1.35;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}" +
       ".aa-acts{display:flex;gap:2px;flex-shrink:0;}" +
       ".aa-iconbtn{background:none;border:none;cursor:pointer;font-size:14px;padding:4px;line-height:1;}" +
@@ -26991,7 +26993,10 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       if (r.id === x.id || groupKey(r) !== k) return;
       if (appOf(r) === appOf(x)) dup = true; else other = true;
     });
-    return (other ? '<span class="aa-pbadge" style="color:#1e6c8c;background:rgba(74,143,173,.15);">BOTH APPS</span>' : '') +
+    // How often it pops up: once ever per device, or once a day (show_once, 5 Dec 2026).
+    return (x.show_once ? '<span class="aa-pbadge aa-freq-once" title="Shows once per device, then never again">ONCE</span>'
+                        : '<span class="aa-pbadge aa-freq-daily" title="Shows again each day until it ends">DAILY</span>') +
+           (other ? '<span class="aa-pbadge" style="color:#1e6c8c;background:rgba(74,143,173,.15);">BOTH APPS</span>' : '') +
            (dup ? '<span class="aa-pbadge" style="color:#8a4b08;background:rgba(224,152,47,.2);">DUPLICATE</span>' : '');
   }
   function excerpt(html){
@@ -27090,10 +27095,10 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       var a = tms(x.starts_at); if (a == null) a = tms(x.created_at); if (a == null) a = from;
       var b = tms(x.ends_at), open = b == null; if (open) b = to;
       var l = pct(a), w = Math.max(pct(b) - l, 1);
-      var tip = (x.title || '(untitled)') + '\nOn: ' + (tms(x.starts_at) != null ? fmtWhen(x.starts_at) : 'when published') +
+      var tip = (x.title || '(untitled)') + (x.show_once ? ' (once only)' : ' (once a day)') + '\nOn: ' + (tms(x.starts_at) != null ? fmtWhen(x.starts_at) : 'when published') +
                 '\nOff: ' + (open ? 'no end date' : fmtWhen(x.ends_at));
       return '<div class="aa-tl-row">' +
-          '<button type="button" class="aa-tl-lab" data-edit="' + escText(x.id) + '" title="' + escText(tip) + '">' + escText(x.title || '(untitled)') + '</button>' +
+          '<button type="button" class="aa-tl-lab" data-edit="' + escText(x.id) + '" title="' + escText(tip) + '">' + (x.show_once ? '<span class="aa-tl-freq aa-freq-once">ONCE</span>' : '<span class="aa-tl-freq aa-freq-daily">DAILY</span>') + escText(x.title || '(untitled)') + '</button>' +
           '<div class="aa-tl-track">' +
             '<button type="button" class="aa-tl-bar' + (a < from ? ' cut-l' : '') + (open || b > to ? ' cut-r' : '') + '" data-edit="' + escText(x.id) + '" title="' + escText(tip) + '" aria-label="Edit ' + escText(x.title || 'post') + '" ' +
               'style="left:' + l.toFixed(2) + '%;width:' + w.toFixed(2) + '%;background:' + st.c + ';"></button>' +
@@ -27107,7 +27112,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
             '<div class="aa-tl-now"><span>now</span></div></div></div>' +
           body +
         '</div>' +
-        '<div class="aa-tl-key"><i style="background:#2b6d47"></i>Live <i style="background:#b57708"></i>Scheduled <i style="background:#7a8a92"></i>Past · a fading end runs on past the view. Tap a bar to edit.</div>' +
+        '<div class="aa-tl-key"><i style="background:#2b6d47"></i>Live <i style="background:#b57708"></i>Scheduled <i style="background:#7a8a92"></i>Past · <span class="aa-tl-freq aa-freq-once">ONCE</span>shows once per device <span class="aa-tl-freq aa-freq-daily">DAILY</span>shows each day · a fading end runs on past the view. Tap a bar to edit.</div>' +
       '</div>';
   }
   function rowHtml(x, idx, count, rows){
