@@ -35,7 +35,7 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 </head>
 <body>
 <h1>Pink Dawn Workbench</h1>
-<div class="sub">Manly · Open-Meteo cloud layers · ray to the sunrise horizon · not production</div>
+<div class="sub">Manly · Open-Meteo cloud layers · forecast v3, with v4 on test · not production</div>
 <div id="out">Loading…</div>
 <div class="card">
   <div class="row"><span>Observed colour comes from the Manly Beach cam, measured each morning</span><button id="csv">Export CSV</button></div>
@@ -160,7 +160,7 @@ function modelScore(res,mdl,key){
   const ray=res.slice(1).map(x=>({hourly:pick(x.hourly)}));
   const vals=[loc.cloud_cover_low[i],loc.cloud_cover_mid[i],loc.cloud_cover_high[i],...ray.map(x=>x.hourly.cloud_cover_low&&x.hourly.cloud_cover_low[i])];
   if(vals.some(v=>v==null))return null;
-  return score(loc,ray,i).s2;
+  return score(loc,ray,i).s3;   // the headline score (v3) per weather model, since 8 Dec 2026
 }
 let ROWS=[];
 async function run(){
@@ -180,7 +180,7 @@ async function run(){
     const r=score(loc,ray,i);
     // a low score under a clear low sky is still a faint band at the horizon (all 5 clear mornings by 8 Dec were rated 1)
     const label=v=>v>=CFG.likely?['Likely','L']:v>=CFG.possible?['Possible','P']:r.lo<0.3?['Faint glow','F']:['Unlikely','U'];
-    const lab=label(r.s2), lab3=label(r.s3), lab4=r.s4==null?null:label(r.s4);
+    const lab3=label(r.s3), lab4=r.s4==null?null:label(r.s4);   // v3 is the headline (owner, 8 Dec 2026); v1/v2 only in the CSV
     // Airport layers only exist for mornings already gone, and the source keeps about 7 days.
     const inWindow=t<today && today-t<7*864e5;
     const mx=inWindow&&metar?metarNear(metar,t):null;
@@ -207,13 +207,13 @@ async function run(){
     const modelDet=ms.length>1?'<div class="det">models: '+ms.map(x=>'<span style="color:'+x.col+'">●</span> '+x.name+' '+x.v).join(' · ')+' · spread '+spread+'</div>'
       :'<div class="det na">model spread not available</div>';
     ROWS.push({date:d,...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread});
-    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab[1]+'">v2 '+lab[0]+' '+r.s2+'</span> <span class="badge v2 '+lab3[1]+'" title="v3 uses the v2 cut-offs, not yet calibrated for it">v3 '+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+'</span></div>'
+    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+'</span></div>'
       +strip
-      +'<div class="bars"><span>forecast v2</span><div class="bar"><i style="width:'+r.s2+'%"></i></div><b>'+r.s2+'</b><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+modelBar+obsBar+'</div>'
+      +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+modelBar+obsBar+'</div>'
       +fam+modelDet
       +'<div class="det">v3: mid/high cover '+Math.round(r.c*100)+'% × clear low '+Math.round((1-r.lo)*100)+'%'+(r.rain>CFG.rainCut?' × rain 0.3':'')+' = '+r.s3+'</div>'
       +(r.s4==null?'':'<div class="det">v4: v3 '+r.s3+' × humidity at 3 km '+Math.round(r.rh700)+'% (factor '+r.f4.toFixed(2)+', full at 80%) = '+r.s4+'</div>')
-      +'<div class="det">v2: screen '+r.screen2.toFixed(2)+' (mid '+Math.round(r.mid*100)+'% high '+Math.round(r.hi*100)+'%) · horizon gap '+r.gap2.toFixed(2)+' (mean far low '+Math.round(r.meanLow*100)+'%) · local low '+Math.round(r.lo*100)+'% · RH '+r.rh+'% · rain '+r.rain+'mm</div>'
+      +'<div class="det">cloud over Manly: low '+Math.round(r.lo*100)+'% · mid '+Math.round(r.mid*100)+'% · high '+Math.round(r.hi*100)+'% · RH '+r.rh+'% · rain '+r.rain+'mm</div>'
       +airport
       +'</div>';
   });
