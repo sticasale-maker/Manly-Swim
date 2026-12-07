@@ -8255,6 +8255,13 @@ const SITE_DEFAULTS = {
   // WillyWeather reports whole-second periods, so 9 → 10 s doubled the term within the hour
   // (8 Nov 2026: Drifty 23 → Surgy 45). The period is averaged over ±this many hours first.
   surgeSouthPeriodHalfH: 2,
+  // 1 = the period the gate reads is capped at NSW's bay-mouth swell period (d.swell1P).
+  // 7 Dec 2026 (owner): after a southerly buster WW gave 3.6 m 10 s, NSW 8.7 s, and the app
+  // read Washy 51 while the wall cam showed a clean waterline. WW seems to fold the buster's
+  // wind sea into a long swell; NSW's period tells real groundswell apart. Replay over the
+  // 68 wall-cam hours: rank 0.69 -> 0.75, big days 0.38 -> 0.56; 29 Oct, 9 and 10 Nov
+  // (NSW 10-11 s) unchanged, 1 Dec high tide Washy 52 -> Drifty 32, 7 Dec 18-19 h -> Steady 19.
+  surgeSouthPeriodNsCap: 1,
   surgeSouthTideLo: 0.5,   // m — below this the south swell breaks on the shelf, nothing at the wall
   surgeSouthTideHi: 1.7,   // m — full exposure
   // ── High-water ceilings (26 Oct 2026, per owner) — NS path only ──────────────────
@@ -10065,7 +10072,10 @@ function surgeSouthWrap(d, tideM) {
   if (!(cap > 0) || !w || tideM == null || !isFinite(tideM)) return 0;
   // A gap hour has no period of its own: wwSouthPeriod then averages its WW neighbours, or
   // returns 0 when none is in reach, and the interpolated period stands in.
-  const H = w.swell1H || 0, T = wwSouthPeriod(d) || w.swell1P || 0, D = w.swell1Dir || 0;
+  const H = w.swell1H || 0, D = w.swell1Dir || 0;
+  let T = wwSouthPeriod(d) || w.swell1P || 0;
+  // NSW's bay-mouth period caps WW's (see SITE.surgeSouthPeriodNsCap).
+  if (SITE.surgeSouthPeriodNsCap && d.swell1P > 0) T = Math.min(T, d.swell1P);
   if (!(H > 0) || !(T > 0)) return 0;
   const ss = (x, a, b) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const shiftK = (SITE.surgeSouthTideShift != null) ? SITE.surgeSouthTideShift : 0;
