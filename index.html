@@ -27265,8 +27265,12 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
 <script>
 // ===== WEATHER HEADS-UP (12 Oct 2026, per owner) =====================================
 // A day well off normal gets a popup the day before and a banner on the Today tab:
-//   - hot or cold: the forecast maximum at Manly is 4 C or more above or below the bay's
-//     normal maximum for that month (STORM_CLIMO.airMaxNormC);
+//   - hot or cold: the day's highest FEELS-LIKE at Manly, 6 am to 7 pm, is 4 C or more
+//     above or below the bay's normal maximum for that month (STORM_CLIMO.airMaxNormC).
+//     Feels-like since 7 Dec 2026 (owner): the air max that day was right, but it came at
+//     8 am ahead of a southerly, and the afternoon felt 14 C. Open-Meteo's apparent
+//     temperature moved by BOM's hourly air temperature, the same blend as the feels
+//     figure on the conditions strip. Without it, the air max stands in, labelled as air;
 //   - heavy rain: 20 mm or more forecast for the day.
 // Tomorrow is checked from midday Sydney time; today until 3 pm (owner, 14 Nov 2026: the
 // day's box goes at 15:00, its event is mostly over). Facts only: what is
@@ -27277,7 +27281,8 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
 // no banner and no popup: absent data never reads as a normal day.
 (function () {
   var HOT_COLD_C = 4, RAIN_MM = 20, TODAY_UNTIL_H = 15;
-  var CACHE_KEY = 'swim_wxalert_fc_v1', CACHE_MAX_MS = 12 * 3600e3;
+  var CACHE_KEY = 'swim_wxalert_fc_v2', CACHE_MAX_MS = 12 * 3600e3;
+  var FEELS_FROM_H = 6, FEELS_TO_H = 19;
   var SEEN_KEY = 'swim_wxalert_seen', OFF_KEY = 'swim_wxalert_off';
   var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   var _events = [];
@@ -27296,6 +27301,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     var d = new Date(iso + 'T12:00:00');
     return d.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short' });
   }
+  function hourTxt(h) { return h === 0 ? 'midnight' : h === 12 ? 'noon' : (h % 12) + (h < 12 ? ' am' : ' pm'); }
   function normMax(iso) {
     var m = +iso.slice(5, 7);
     var c = (typeof STORM_CLIMO !== 'undefined' && STORM_CLIMO && STORM_CLIMO.airMaxNormC) ? STORM_CLIMO.airMaxNormC[m] : null;
@@ -27312,7 +27318,9 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       // BOM's rain is a range: a 50% chance of at least the lower figure, so the lower
       // figure is the one held to RAIN_MM, and the text gives the whole range.
       var bom = fc.src === 'bom';
-      var tmax = fc.temperature_2m_max[i], rain = bom ? fc.rainLo[i] : fc.precipitation_sum[i], norm = normMax(d.iso);
+      var feels = fc.feelsMax ? fc.feelsMax[i] : null, feelsAt = fc.feelsAt ? fc.feelsAt[i] : null;
+      var useFeels = typeof feels === 'number';
+      var tmax = useFeels ? feels : fc.temperature_2m_max[i], rain = bom ? fc.rainLo[i] : fc.precipitation_sum[i], norm = normMax(d.iso);
       var rainTxt = bom ? fc.rainLo[i] + (fc.rainHi[i] > fc.rainLo[i] ? '–' + fc.rainHi[i] : '') + ' mm'
                         : Math.round(rain) + ' mm';
       var month = MONTHS[+d.iso.slice(5, 7) - 1];
@@ -27320,8 +27328,11 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
         var dev = tmax - norm;
         if (Math.abs(dev) >= HOT_COLD_C) {
           out.push({ id: d.iso + '|' + (dev > 0 ? 'hot' : 'cold'), kind: dev > 0 ? 'hot' : 'cold', iso: d.iso, when: d.when,
-            html: '<b>' + d.when + ' (' + dayName(d.iso) + '): ' + Math.round(tmax) + '°C forecast at Manly</b>, ' +
-                  Math.round(Math.abs(dev)) + '°C ' + (dev > 0 ? 'above' : 'below') + ' a normal ' + month + ' day (' + Math.round(norm) + '°C).' });
+            html: '<b>' + d.when + ' (' + dayName(d.iso) + '): ' +
+                  (useFeels ? 'feels like ' + (dev > 0 ? 'up to ' : 'no more than ') + Math.round(tmax) + '°C at Manly' +
+                              (dev > 0 && feelsAt != null ? ', around ' + hourTxt(feelsAt) : '')
+                            : Math.round(tmax) + '°C air temperature forecast at Manly') + '</b>, ' +
+                  Math.round(Math.abs(dev)) + '°C ' + (dev > 0 ? 'above' : 'below') + ' a normal ' + month + ' day’s maximum (' + Math.round(norm) + '°C).' });
         }
       }
       if (typeof rain === 'number' && rain >= RAIN_MM) {
@@ -27364,7 +27375,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
         '<div id="wxAlertKicker">Weather heads-up</div>' +
         '<div id="wxAlertTitle"></div>' +
         '<div id="wxAlertBody"></div>' +
-        '<div id="wxAlertSrc">Forecast: Open-Meteo. Normal: the bay’s average maximum for the month.</div>' +
+        '<div id="wxAlertSrc"></div>' +
         '<button id="wxAlertOk" type="button">Close</button>' +
         '<button id="wxAlertNever" type="button">Never show weather alerts again</button>' +
       '</div>';
@@ -27412,10 +27423,34 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     document.getElementById('wxAlertOverlay').classList.add('show');
   }
 
-  var _src = '';
+  var _src = '', _feels = false;
   function srcLine() {
     return (_src === 'bom' ? 'Forecast: Bureau of Meteorology, via WillyWeather.' : 'Forecast: Open-Meteo.') +
-      ' Normal: the bay’s average maximum for the month.';
+      (_feels ? ' Feels-like: Open-Meteo, set to ' + (_src === 'bom' ? 'BOM’s' : 'its') + ' hourly temperatures, 6 am to 7 pm.' : '') +
+      ' Normal: the bay’s average maximum air temperature for the month.';
+  }
+  // Each day's highest daytime feels-like and its hour, from Open-Meteo's hourly apparent
+  // temperature moved by BOM's hourly air temperature where BOM has the hour.
+  function addFeels(fc, om, bom) {
+    var h = om && om.hourly;
+    if (!fc || !h || !Array.isArray(h.time) || !Array.isArray(h.apparent_temperature)) return fc;
+    var bt = {};
+    var tdays = bom && bom.temperature && bom.temperature.days;
+    (tdays || []).forEach(function (d) { (d.entries || []).forEach(function (e) {
+      if (e && typeof e.temperature === 'number') bt[String(e.dateTime).slice(0, 13).replace(' ', 'T')] = e.temperature;
+    }); });
+    var best = {};
+    h.time.forEach(function (t, i) {
+      var hr = +String(t).slice(11, 13), a = h.apparent_temperature[i], om2 = h.temperature_2m ? h.temperature_2m[i] : null;
+      if (hr < FEELS_FROM_H || hr > FEELS_TO_H || typeof a !== 'number') return;
+      var b = bt[String(t).slice(0, 13)];
+      if (typeof b === 'number' && typeof om2 === 'number') a += b - om2;
+      var day = String(t).slice(0, 10);
+      if (!best[day] || a > best[day].v) best[day] = { v: a, h: hr };
+    });
+    fc.feelsMax = fc.time.map(function (iso) { return best[iso] ? Math.round(best[iso].v * 10) / 10 : null; });
+    fc.feelsAt = fc.time.map(function (iso) { return best[iso] ? best[iso].h : null; });
+    return fc;
   }
   // BOM's daily forecast (/bom-weather, 16 Oct 2026) in the shape findEvents reads.
   function fromBom(f) {
@@ -27426,9 +27461,13 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       var iso = String(d.dateTime).slice(0, 10), e = (d.entries || [])[0];
       var r = rf.days.filter(function (x) { return String(x.dateTime).slice(0, 10) === iso; })[0];
       var re = r && (r.entries || [])[0];
-      if (!e || !re || typeof e.max !== 'number' || typeof re.startRange !== 'number') return;
+      // A dry day comes as startRange null, endRange 1 ("under 1 mm"): that is 0 mm, and the
+      // day still counts. Until 7 Dec 2026 it was dropped, so a dry hot day never alerted.
+      if (!e || !re || typeof e.max !== 'number') return;
+      var lo = typeof re.startRange === 'number' ? re.startRange : (re.rangeDivide === '<' ? 0 : null);
+      if (lo == null) return;
       fc.time.push(iso); fc.temperature_2m_max.push(e.max);
-      fc.rainLo.push(re.startRange); fc.rainHi.push(typeof re.endRange === 'number' ? re.endRange : re.startRange);
+      fc.rainLo.push(lo); fc.rainHi.push(typeof re.endRange === 'number' && re.rangeDivide !== '<' ? re.endRange : lo);
     });
     return fc.time.length ? fc : null;
   }
@@ -27438,6 +27477,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     if (!fc || !Array.isArray(fc.time)) return;
     _fc = fc;
     _src = fc.src || '';
+    _feels = Array.isArray(fc.feelsMax) && fc.feelsMax.some(function (v) { return typeof v === 'number'; });
     _events = findEvents(fc);
     paintBanner();
     maybePopup(0);
@@ -27459,15 +27499,16 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), fc: fc })); } catch (e) {}
       use(fc);
     }
-    // BOM's forecast first; Open-Meteo only when BOM is not there.
-    var bomP = (typeof fetchBomWeather === 'function') ? fetchBomWeather() : Promise.resolve(null);
-    bomP.then(function (f) {
-      var fc = fromBom(f);
-      if (fc) { keep(fc); return; }
-      return fetch(base + '?latitude=-33.7969&longitude=151.2878&daily=temperature_2m_max,precipitation_sum' +
-            '&forecast_days=3&timezone=Australia%2FSydney', { cache: 'no-store' })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (d) { if (d && d.daily) keep(d.daily); });
+    // BOM's forecast first; Open-Meteo's daily figures only when BOM is not there.
+    // Open-Meteo's hourly feels-like is fetched either way.
+    var bomP = (typeof fetchBomWeather === 'function') ? fetchBomWeather().catch(function () { return null; }) : Promise.resolve(null);
+    var omP = fetch(base + '?latitude=-33.7969&longitude=151.2878&daily=temperature_2m_max,precipitation_sum' +
+          '&hourly=temperature_2m,apparent_temperature&forecast_days=3&timezone=Australia%2FSydney', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; });
+    Promise.all([bomP, omP]).then(function (r) {
+      var f = r[0], om = r[1];
+      var fc = fromBom(f) || (om && om.daily ? om.daily : null);
+      if (fc) keep(addFeels(fc, om, f));
     }).catch(function () {});
   }
   // Re-check when the app comes back to the front: the midday switch to "tomorrow"
