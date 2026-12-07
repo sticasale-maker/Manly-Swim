@@ -15,7 +15,7 @@ h1{font-family:"Bebas Neue",sans-serif;letter-spacing:1px;color:var(--deep);marg
 .date{font-weight:600}
 .badge{padding:3px 10px;border-radius:20px;color:#fff;font-size:12px}
 .L{background:#d6457f}.P{background:var(--yellow)}.U{background:var(--dim)}
-.badge.v2{background:transparent;border:1.5px solid currentColor}.badge.v2.L{color:#d6457f}.badge.v2.P{color:var(--yellow)}.badge.v2.U{color:var(--dim)}
+.badge.v2{background:transparent;border:1.5px solid currentColor}.badge.v2.L{color:#d6457f}.badge.v2.P{color:var(--yellow)}.badge.v2.U{color:var(--dim)}.F{background:#c9965a}.badge.v2.F{color:#c9965a}
 .bars{display:grid;grid-template-columns:auto 1fr 2.2em;align-items:center;gap:3px 8px;margin:8px 0;font-size:11px;color:var(--dim)}
 .bars b{font-weight:600;text-align:right;color:var(--text)}
 .bar.obs i{background:var(--deep)}.bar.na{background:repeating-linear-gradient(45deg,#e3e9ec 0 4px,#d3dde2 4px 8px)}.bars b.na{color:var(--dim)}
@@ -134,7 +134,11 @@ function score(loc,ray,i){
   // term and no humidity penalty. On the first 9 rated dawns it ranked colour best (Spearman +0.57).
   let s3=c*(1-lo);
   if(rain>CFG.rainCut) s3*=CFG.rainPen;
-  return {s:Math.round(s*100),screen,gap,local,lo,mid,hi,c,farLow,rh,rain,s2:Math.round(s2*100),screen2,gap2,meanLow,s3:Math.round(s3*100)};
+  // v4 (side-by-side test since 8 Dec 2026): v3 x the humidity at 700 hPa (about 3 km), a stand-in for textured
+  // mid cloud that catches colour. On 16 rated dawns the three rated 2-3 had 73-86%, v3's three false alarms 60-66%.
+  const rh700=loc.relative_humidity_700hPa?loc.relative_humidity_700hPa[i]:null;
+  const f4=rh700==null?null:0.4+0.6*Math.max(0,Math.min(1,(rh700-60)/20));
+  return {s:Math.round(s*100),screen,gap,local,lo,mid,hi,c,farLow,rh,rain,s2:Math.round(s2*100),screen2,gap2,meanLow,s3:Math.round(s3*100),rh700,f4,s4:f4==null?null:Math.round(s3*f4*100)};
 }
 
 // Model spread (owner, 28 Nov 2026): the same score from four weather models. A wide band means
@@ -163,7 +167,7 @@ async function run(){
   const today=new Date(), az=sunriseAzimuth(today);
   const pts=[[LAT,LON],...RAY_KM.map(k=>dest(LAT,LON,az,k))];
   const url='https://api.open-meteo.com/v1/forecast?latitude='+pts.map(p=>p[0]).join(',')+'&longitude='+pts.map(p=>p[1]).join(',')
-    +'&hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,precipitation&daily=sunrise&timezone=Australia%2FSydney&past_days=7&forecast_days=4';
+    +'&hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high,relative_humidity_2m,relative_humidity_700hPa,precipitation&daily=sunrise&timezone=Australia%2FSydney&past_days=7&forecast_days=4';
   const [res,metar,obsAll,mres]=await Promise.all([fetch(url).then(r=>r.json()),loadMetar(),loadObs(),loadModels(pts)]);
   const loc=res[0].hourly, ray=res.slice(1), days=res[0].daily;
   let html='<div class="det" style="margin-bottom:8px">Sunrise azimuth today '+az.toFixed(1)+'° · ray points '+RAY_KM.join('/')+' km</div>';
@@ -174,8 +178,9 @@ async function run(){
     const key=d+'T'+String(t.getHours()).padStart(2,'0')+':00';
     const i=loc.time.indexOf(key); if(i<0) return;
     const r=score(loc,ray,i);
-    const label=v=>v>=CFG.likely?['Likely','L']:v>=CFG.possible?['Possible','P']:['Unlikely','U'];
-    const lab=label(r.s2), lab3=label(r.s3);
+    // a low score under a clear low sky is still a faint band at the horizon (all 5 clear mornings by 8 Dec were rated 1)
+    const label=v=>v>=CFG.likely?['Likely','L']:v>=CFG.possible?['Possible','P']:r.lo<0.3?['Faint glow','F']:['Unlikely','U'];
+    const lab=label(r.s2), lab3=label(r.s3), lab4=r.s4==null?null:label(r.s4);
     // Airport layers only exist for mornings already gone, and the source keeps about 7 days.
     const inWindow=t<today && today-t<7*864e5;
     const mx=inWindow&&metar?metarNear(metar,t):null;
@@ -202,11 +207,12 @@ async function run(){
     const modelDet=ms.length>1?'<div class="det">models: '+ms.map(x=>'<span style="color:'+x.col+'">●</span> '+x.name+' '+x.v).join(' · ')+' · spread '+spread+'</div>'
       :'<div class="det na">model spread not available</div>';
     ROWS.push({date:d,...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread});
-    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab[1]+'">v2 '+lab[0]+' '+r.s2+'</span> <span class="badge v2 '+lab3[1]+'" title="v3 uses the v2 cut-offs, not yet calibrated for it">v3 '+lab3[0]+' '+r.s3+'</span></span></div>'
+    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab[1]+'">v2 '+lab[0]+' '+r.s2+'</span> <span class="badge v2 '+lab3[1]+'" title="v3 uses the v2 cut-offs, not yet calibrated for it">v3 '+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+'</span></div>'
       +strip
-      +'<div class="bars"><span>forecast v2</span><div class="bar"><i style="width:'+r.s2+'%"></i></div><b>'+r.s2+'</b><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+modelBar+obsBar+'</div>'
+      +'<div class="bars"><span>forecast v2</span><div class="bar"><i style="width:'+r.s2+'%"></i></div><b>'+r.s2+'</b><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+modelBar+obsBar+'</div>'
       +fam+modelDet
       +'<div class="det">v3: mid/high cover '+Math.round(r.c*100)+'% × clear low '+Math.round((1-r.lo)*100)+'%'+(r.rain>CFG.rainCut?' × rain 0.3':'')+' = '+r.s3+'</div>'
+      +(r.s4==null?'':'<div class="det">v4: v3 '+r.s3+' × humidity at 3 km '+Math.round(r.rh700)+'% (factor '+r.f4.toFixed(2)+', full at 80%) = '+r.s4+'</div>')
       +'<div class="det">v2: screen '+r.screen2.toFixed(2)+' (mid '+Math.round(r.mid*100)+'% high '+Math.round(r.hi*100)+'%) · horizon gap '+r.gap2.toFixed(2)+' (mean far low '+Math.round(r.meanLow*100)+'%) · local low '+Math.round(r.lo*100)+'% · RH '+r.rh+'% · rain '+r.rain+'mm</div>'
       +airport
       +'</div>';
@@ -214,8 +220,8 @@ async function run(){
   document.getElementById('out').innerHTML=html;
 }
 document.getElementById('csv').onclick=()=>{
-  const h='date,score,screen,gap,local,low,mid,high,far_low,rh,rain,observed,metar_time,metar_cloud,score_v2,screen_v2,gap_v2,mean_low,model_spread,models,score_v3';
-  const body=ROWS.map(r=>[r.date,r.s,r.screen.toFixed(3),r.gap.toFixed(3),r.local.toFixed(3),r.lo,r.mid,r.hi,r.farLow,r.rh,r.rain,r.obs,r.metar_time,r.metar_cloud,r.s2,r.screen2.toFixed(3),r.gap2.toFixed(3),Math.round(r.meanLow*100),r.spread==null?'':r.spread,(r.models||[]).map(x=>x.name+' '+x.v).join(' '),r.s3].join(',')).join('\n');
+  const h='date,score,screen,gap,local,low,mid,high,far_low,rh,rain,observed,metar_time,metar_cloud,score_v2,screen_v2,gap_v2,mean_low,model_spread,models,score_v3,score_v4,rh700';
+  const body=ROWS.map(r=>[r.date,r.s,r.screen.toFixed(3),r.gap.toFixed(3),r.local.toFixed(3),r.lo,r.mid,r.hi,r.farLow,r.rh,r.rain,r.obs,r.metar_time,r.metar_cloud,r.s2,r.screen2.toFixed(3),r.gap2.toFixed(3),Math.round(r.meanLow*100),r.spread==null?'':r.spread,(r.models||[]).map(x=>x.name+' '+x.v).join(' '),r.s3,r.s4==null?'':r.s4,r.rh700==null?'':r.rh700].join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h+'\n'+body],{type:'text/csv'}));a.download='pinkdawn_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
 };
 run().catch(e=>document.getElementById('out').textContent='Error: '+e.message);
