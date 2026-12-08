@@ -27278,7 +27278,11 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
 // ===== WEATHER HEADS-UP (12 Oct 2026, per owner) =====================================
 // A day well off normal gets a popup the day before and a banner on the Today tab:
 //   - hot or cold: the day's highest FEELS-LIKE at Manly, 6 am to 7 pm, is 4 C or more
-//     above or below the bay's normal maximum for that month (STORM_CLIMO.airMaxNormC).
+//     above or below the bay's normal daytime feels-like maximum for that month
+//     (FEELS_MAX_NORM_C). Like against like since 8 Dec 2026 (owner): the air normal
+//     sat 2 C under a summer feels-like and 2-3 C over a winter one, so a warm humid
+//     9 Dec (feels 31, air 27) fired as "5 C above normal". Without a feels-like figure
+//     the air max is held to the air normal (STORM_CLIMO.airMaxNormC).
 //     Feels-like since 7 Dec 2026 (owner): the air max that day was right, but it came at
 //     8 am ahead of a southerly, and the afternoon felt 14 C. Open-Meteo's apparent
 //     temperature moved by BOM's hourly air temperature, the same blend as the feels
@@ -27295,6 +27299,10 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
   var HOT_COLD_C = 4, RAIN_MM = 20, TODAY_UNTIL_H = 15;
   var CACHE_KEY = 'swim_wxalert_fc_v2', CACHE_MAX_MS = 12 * 3600e3;
   var FEELS_FROM_H = 6, FEELS_TO_H = 19;
+  // Mean daily max of apparent temperature, 6 am to 7 pm Sydney, ERA5 via Open-Meteo's
+  // archive, 2016-25, at the same point as STORM_CLIMO (whose airMaxNormC the same run
+  // reproduces to 0.1 C). Same hours as the forecast figure it is compared with.
+  var FEELS_MAX_NORM_C = {1:29.0,2:28.2,3:26.3,4:22.9,5:18.4,6:14.8,7:14.7,8:15.9,9:19.3,10:22.4,11:24.4,12:27.7};
   var SEEN_KEY = 'swim_wxalert_seen', OFF_KEY = 'swim_wxalert_off';
   var MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
   var _events = [];
@@ -27314,8 +27322,9 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     return d.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'short' });
   }
   function hourTxt(h) { return h === 0 ? 'midnight' : h === 12 ? 'noon' : (h % 12) + (h < 12 ? ' am' : ' pm'); }
-  function normMax(iso) {
+  function normMax(iso, feels) {
     var m = +iso.slice(5, 7);
+    if (feels) return FEELS_MAX_NORM_C[m];
     var c = (typeof STORM_CLIMO !== 'undefined' && STORM_CLIMO && STORM_CLIMO.airMaxNormC) ? STORM_CLIMO.airMaxNormC[m] : null;
     return (typeof c === 'number') ? c : null;
   }
@@ -27332,7 +27341,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       var bom = fc.src === 'bom';
       var feels = fc.feelsMax ? fc.feelsMax[i] : null, feelsAt = fc.feelsAt ? fc.feelsAt[i] : null;
       var useFeels = typeof feels === 'number';
-      var tmax = useFeels ? feels : fc.temperature_2m_max[i], rain = bom ? fc.rainLo[i] : fc.precipitation_sum[i], norm = normMax(d.iso);
+      var tmax = useFeels ? feels : fc.temperature_2m_max[i], rain = bom ? fc.rainLo[i] : fc.precipitation_sum[i], norm = normMax(d.iso, useFeels);
       var rainTxt = bom ? fc.rainLo[i] + (fc.rainHi[i] > fc.rainLo[i] ? '–' + fc.rainHi[i] : '') + ' mm'
                         : Math.round(rain) + ' mm';
       var month = MONTHS[+d.iso.slice(5, 7) - 1];
@@ -27344,7 +27353,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
                   (useFeels ? 'feels like ' + (dev > 0 ? 'up to ' : 'no more than ') + Math.round(tmax) + '°C at Manly' +
                               (dev > 0 && feelsAt != null ? ', around ' + hourTxt(feelsAt) : '')
                             : Math.round(tmax) + '°C air temperature forecast at Manly') + '</b>, ' +
-                  Math.round(Math.abs(dev)) + '°C ' + (dev > 0 ? 'above' : 'below') + ' a normal ' + month + ' day’s maximum (' + Math.round(norm) + '°C).' });
+                  Math.round(Math.abs(dev)) + '°C ' + (dev > 0 ? 'above' : 'below') + ' a normal ' + month + ' day’s ' + (useFeels ? 'feels-like ' : '') + 'maximum (' + Math.round(norm) + '°C).' });
         }
       }
       if (typeof rain === 'number' && rain >= RAIN_MM) {
@@ -27439,7 +27448,8 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
   function srcLine() {
     return (_src === 'bom' ? 'Forecast: Bureau of Meteorology, via WillyWeather.' : 'Forecast: Open-Meteo.') +
       (_feels ? ' Feels-like: Open-Meteo, set to ' + (_src === 'bom' ? 'BOM’s' : 'its') + ' hourly temperatures, 6 am to 7 pm.' : '') +
-      ' Normal: the bay’s average maximum air temperature for the month.';
+      (_feels ? ' Normal: the bay’s average daytime feels-like maximum for the month, 2016-25.'
+              : ' Normal: the bay’s average maximum air temperature for the month.');
   }
   // Each day's highest daytime feels-like and its hour, from Open-Meteo's hourly apparent
   // temperature moved by BOM's hourly air temperature where BOM has the hour.
