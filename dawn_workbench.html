@@ -31,14 +31,19 @@ h1{font-family:"Bebas Neue",sans-serif;letter-spacing:1px;color:var(--deep);marg
 .det.na{color:#8a9aa3;font-style:italic}
 select{font-family:inherit;font-size:12px;padding:3px}
 button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-radius:8px;padding:8px 12px;cursor:pointer}
+.modes{display:flex;gap:6px;margin:0 0 12px}.modes button{background:transparent;color:var(--deep);border:1.5px solid var(--ocean);border-radius:20px;padding:5px 16px}.modes button.on{background:var(--ocean);color:#fff}
+.strip.dusk{position:relative}.strip.dusk .mark{position:absolute;left:37.5%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(6,78,110,.3)}
+.dusk-ax{position:relative}.dusk-ax .ss{position:absolute;left:37.5%;transform:translateX(-50%)}.k.s::before{border-color:#e0609a}
 </style>
 </head>
 <body>
 <h1>Pink Dawn Workbench</h1>
-<div class="sub">Manly · Open-Meteo cloud layers · forecast v3, with v4, v5 and v6 on test · v6 also from the satellite on past mornings · not production</div>
+<div class="sub" id="sub">Manly · Open-Meteo cloud layers · forecast v3, with v4, v5 and v6 on test · v6 also from the satellite on past mornings · not production</div>
+<div class="modes" role="tablist" aria-label="Dawn or dusk"><button id="mDawn" class="on" role="tab" aria-selected="true">Dawn</button><button id="mDusk" role="tab" aria-selected="false">Dusk</button></div>
 <div id="out">Loading…</div>
+<div id="duskOut" hidden>Loading…</div>
 <div class="card">
-  <div class="row"><span>Observed colour comes from the Manly Beach cam, measured each morning</span><button id="csv">Export CSV</button></div>
+  <div class="row"><span id="foot">Observed colour comes from the Manly Beach cam, measured each morning</span><button id="csv">Export CSV</button></div>
 </div>
 <script>
 const LAT=-33.7989, LON=151.2899, R=6371;
@@ -104,10 +109,11 @@ function seriesSvg(series){
     +line(1,'#2a78d6','')+line(2,'#d6457f','5 3')+line(3,'#eb6834','1.5 3')+'</svg>'
     +'<div class="det dyn-key"><span class="k b">blue</span><span class="k p">pink</span><span class="k o">orange</span><span>top of chart '+Math.round(top)+'</span></div>';
 }
-function stripCss(strip){
+// The strip's window in minutes from the event: dawn -30..0 (sunrise), dusk -15..+25 (sunset).
+function stripCss(strip,from=-30,to=0){
   const st=String(strip).split(';').map(p=>p.split(':')).filter(p=>p.length===2).map(([m,c])=>[+m,c]).sort((a,b)=>a[0]-b[0]);
   if(!st.length)return '#ccd';
-  return 'linear-gradient(90deg,'+st.map(([m,c])=>c+' '+((m+30)/30*100).toFixed(1)+'%').join(',')+')';
+  return 'linear-gradient(90deg,'+st.map(([m,c])=>c+' '+((m-from)/(to-from)*100).toFixed(1)+'%').join(',')+')';
 }
 function store(k,v){try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'{}');localStorage.setItem(k,JSON.stringify(v))}catch(e){return {}}}
 
@@ -267,11 +273,140 @@ async function run(){
   document.getElementById('out').innerHTML=html;
 }
 document.getElementById('csv').onclick=()=>{
+  if(MODE==='dusk')return duskCsv();
   const h='date,score,screen,gap,local,low,mid,high,far_low,rh,rain,observed,metar_time,metar_cloud,score_v2,screen_v2,gap_v2,mean_low,model_spread,models,score_v3,score_v4,rh700,score_v5,east_cover,ray_mid,sat_v6,pre_v6,score_v6';
   const body=ROWS.map(r=>[r.date,r.s,r.screen.toFixed(3),r.gap.toFixed(3),r.local.toFixed(3),r.lo,r.mid,r.hi,r.farLow,r.rh,r.rain,r.obs,r.metar_time,r.metar_cloud,r.s2,r.screen2.toFixed(3),r.gap2.toFixed(3),Math.round(r.meanLow*100),r.spread==null?'':r.spread,(r.models||[]).map(x=>x.name+' '+x.v).join(' '),r.s3,r.s4==null?'':r.s4,r.rh700==null?'':r.rh700,r.s5==null?'':r.s5,r.east==null?'':Math.round(r.east*100),r.rayMid==null?'':Math.round(r.rayMid*100),r.sat_v6,r.pre_v6,r.s6==null?'':r.s6].join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h+'\n'+body],{type:'text/csv'}));a.download='pinkdawn_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
 };
+// ---- DUSK (owner, 10 Dec 2026: "Yes, add it"). The beach view at sunset, scored like the daily check's dusk_score.mjs.
+// The Manly Beach cam looks east, away from the setting sun, so it never sees the sun go down. It sees cloud over Manly
+// and out to sea lit from behind it, and on clear evenings a soft pink band just above the sea horizon (the Belt of
+// Venus). So the cover is taken over Manly and 100/200 km out along the SUNRISE line (the sky the cam looks at), and the
+// cloud that blocks the light 200-400 km WEST along the sunset line (inland), where the light passes low after sunset.
+// Nothing is tuned for dusk: every evening is a test. Observed, past evenings only: the cam's soft pink (the dawn colour
+// numbers read about 0 at dusk, because the pink is pastel) and Himawari just after sunset, both logged by the daily
+// check the morning after and published in dusk.json. Grey when absent.
+const DUSK_URL='https://app.viz.net.au/pink-dawn-data/dusk.json';
+const SEA_KM=[100,200], LAND_KM=[100,200,300,400];
+const SOFT_FULL=10;   // soft pink at which the observed bar is full; 4 Dec 2026's pink cloud read 6.4, clear evenings 0.9-2.0
+const DUSK_SUB='Manly · the beach view at sunset: the cam looks east, away from the sun · forecast v6 and v3 on test since 10 Dec, nothing tuned · v6 also from the satellite on past evenings · not production';
+const DUSK_FOOT='Observed colour comes from the Manly Beach cam: each evening is measured the next morning';
+let MODE='dawn', DUSK_ROWS=[], duskStarted=false;
+async function loadDusk(){try{const r=await fetch(DUSK_URL,{cache:'no-store'});return r.ok?await r.json():null}catch(e){return null}}
+const pct=x=>x==null?'':Math.round(x*100);
+const sydTime=u=>u?new Date(u.replace(' ','T')+':00Z').toLocaleTimeString('en-AU',{timeZone:'Australia/Sydney',hour:'2-digit',minute:'2-digit',hour12:false}):'';
+const fromSunset=m=>m===''||m==null?'':+m===0?'sunset':(m>0?'+':'−')+Math.abs(m)+' min';
+const duskLabel=(v,lo)=>v>=CFG.likely?['Likely','L']:v>=CFG.possible?['Possible','P']:lo<0.3?['Faint glow','F']:['Unlikely','U'];
+// v3 and v6 at hour i, the same as dusk_score.mjs. null when Manly's cloud is missing; s6 null (grey) when the cloud
+// out to sea or inland is missing, never scored as clear.
+function duskScore(res,i){
+  const at=(p,k)=>{const a=p&&p.hourly&&p.hourly[k];return a&&a[i]!=null?a[i]/100:null};
+  const loc=res[0], sea=res.slice(1,1+SEA_KM.length), land=res.slice(1+SEA_KM.length);
+  const lo=at(loc,'cloud_cover_low'), mid=at(loc,'cloud_cover_mid'), hi=at(loc,'cloud_cover_high');
+  if(lo==null||mid==null||hi==null)return null;
+  const rain=loc.hourly.precipitation?loc.hourly.precipitation[i]:null;
+  const cov=p=>{const m=at(p,'cloud_cover_mid'),h=at(p,'cloud_cover_high');return m==null||h==null?null:1-(1-m)*(1-h)};
+  const blk=p=>{const l=at(p,'cloud_cover_low'),m=at(p,'cloud_cover_mid');return l==null||m==null?null:1-(1-l)*(1-m)};
+  const c=1-(1-mid)*(1-hi);
+  let s3=c*(1-lo); if(rain>CFG.rainCut) s3*=CFG.rainPen;
+  const e100=cov(sea[0]), e200=cov(sea[1]), inland=land.slice(1).map(blk);   // 200, 300 and 400 km west
+  const ok6=e100!=null&&e200!=null&&inland.every(x=>x!=null);
+  const thickW=ok6?inland.reduce((a,x)=>a+x,0)/inland.length:null;
+  const s6=ok6?Math.max(c,e100,e200)*(1-lo)*(1-thickW):null;
+  return {lo,mid,hi,c,rain,e100,e200,thickW,s3:Math.round(s3*100),s6:s6==null?null:Math.round(s6*100)};
+}
+// Soft pink per frame, 15 min before to 25 min after sunset; the dashed line is sunset.
+function softSvg(series){
+  const pts=String(series||'').split(';').map(p=>p.split(':').map(Number)).filter(p=>p.length===2&&p.every(v=>!isNaN(v))).sort((a,b)=>a[0]-b[0]);
+  if(pts.length<2)return '';
+  const W=300,H=56,top=Math.max(3,...pts.map(p=>p[1]));
+  const x=m=>((m+15)/40*W).toFixed(1), y=v=>(H-2-v/top*(H-4)).toFixed(1);
+  return '<svg class="dyn" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" role="img" aria-label="Soft pink in the sky from 15 minutes before to 25 minutes after sunset">'
+    +'<line x1="'+x(0)+'" x2="'+x(0)+'" y1="0" y2="'+H+'" stroke="#9fb3bf" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>'
+    +'<polyline fill="none" stroke="#e0609a" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="'+pts.map(p=>x(p[0])+','+y(p[1])).join(' ')+'"/></svg>'
+    +'<div class="det dyn-key"><span class="k s">soft pink</span><span>dashed line: sunset</span><span>top of chart '+Math.round(top*10)/10+'</span></div>';
+}
+async function runDusk(){
+  const today=new Date(), azR=sunriseAzimuth(today), azS=360-azR;
+  const pts=[[LAT,LON],...SEA_KM.map(k=>dest(LAT,LON,azR,k)),...LAND_KM.map(k=>dest(LAT,LON,azS,k))];
+  const url='https://api.open-meteo.com/v1/forecast?latitude='+pts.map(p=>p[0]).join(',')+'&longitude='+pts.map(p=>p[1]).join(',')
+    +'&hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation&daily=sunset&timezone=Australia%2FSydney&past_days=7&forecast_days=4';
+  const [res,metar,duskAll]=await Promise.all([fetch(url).then(r=>r.json()),loadMetar(),loadDusk()]);
+  if(!Array.isArray(res))throw new Error('Open-Meteo: '+JSON.stringify(res).slice(0,120));
+  const loc=res[0].hourly, days=res[0].daily;
+  let html='<div class="det" style="margin-bottom:8px">Sunset azimuth today '+azS.toFixed(1)+'° · cover over Manly and 100/200 km out to sea along the sunrise line ('+azR.toFixed(1)+'°) · blocking cloud 200-400 km inland along the sunset line</div>';
+  DUSK_ROWS=[];
+  days.time.forEach((d,k)=>{
+    const ss=days.sunset[k];                       // e.g. 2026-12-10T19:58
+    const [h,m]=ss.slice(11).split(':').map(Number);
+    const key=d+'T'+String(Math.round((h*60+m)/60)).padStart(2,'0')+':00';   // the hour nearest sunset, as dusk_score.mjs
+    const i=loc.time.indexOf(key); if(i<0) return;
+    const r=duskScore(res,i); if(!r) return;
+    const t=new Date(ss), isPast=t<today;
+    const due=new Date(d+'T07:00'); due.setDate(due.getDate()+1);   // the daily check measures an evening the next morning
+    const waiting=isPast&&today<due;
+    const o=isPast&&duskAll?duskAll[d]:null;
+    const lab6=r.s6==null?null:duskLabel(r.s6,r.lo), lab3=duskLabel(r.s3,r.lo);
+    const hasSoft=!!o&&o.soft_pink_peak!==''&&o.soft_pink_peak!=null;
+    const strip=!isPast?'':o&&o.strip
+      ?'<div class="strip dusk" title="Sky colour above the horizon, 15 min before to 25 min after sunset" style="background:'+stripCss(o.strip,-15,25)+'"><i class="mark"></i></div><div class="det strip-ax dusk-ax"><span>−15 min</span><span class="ss">sunset</span><span>+25 min</span></div>'+softSvg(o.soft_series)
+      :'<div class="strip na" title="No camera measurement for this evening"></div><div class="det strip-ax na"><span>'+(waiting?'sky colour measured tomorrow morning':'sky colour not measured')+'</span><span></span></div>';
+    const v6Bar=r.s6==null?'<span>forecast v6</span><div class="bar na"></div><b class="na">–</b>':'<span>forecast v6</span><div class="bar"><i style="width:'+r.s6+'%"></i></div><b>'+r.s6+'</b>';
+    const v3Bar='<span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>';
+    const sat=o&&o.sat&&o.sat.sat_v6!==''&&o.sat.sat_v6!=null?o.sat:null;
+    const hasPre=!!sat&&sat.pre_v6!==''&&sat.pre_v6!=null;
+    const lab6s=sat?duskLabel(sat.sat_v6,sat.over_low/100):null;
+    const satBars=!isPast?'':!sat?'<span>satellite v6</span><div class="bar na"></div><b class="na">–</b>'
+      :'<span>satellite v6</span><div class="bar"><i style="width:'+sat.sat_v6+'%"></i></div><b title="Himawari scan at '+sydTime(sat.scan_utc)+', after sunset">'+sat.sat_v6+'</b>'
+        +(hasPre?'<span>v6 −70 min</span><div class="bar"><i style="width:'+sat.pre_v6+'%"></i></div><b title="Himawari scan at '+sydTime(sat.pre_scan_utc)+', about 70 min before sunset">'+sat.pre_v6+'</b>'
+          :'<span>v6 −70 min</span><div class="bar na"></div><b class="na">–</b>');
+    const obsBar=!isPast?'':hasSoft
+      ?'<span>soft pink</span><div class="bar obs"><i style="width:'+Math.min(100,o.soft_pink_peak/SOFT_FULL*100)+'%"></i></div><b title="peak at '+fromSunset(o.soft_pink_min)+'">'+o.soft_pink_peak+'</b>'
+      :'<span>soft pink</span><div class="bar na"></div><b class="na">–</b>';
+    const obsDet=hasSoft?'<div class="det">observed soft pink peak '+o.soft_pink_peak+' at '+fromSunset(o.soft_pink_min)+': pastel pink on cloud or in the band above the sea (4-9 Dec: pink cloud 6.4, clear evenings 0.9-2.0, overcast 0.2-0.3)</div>':'';
+    const v6Det=r.s6==null?'<div class="det na">v6: cloud out to sea or inland not available</div>'
+      :'<div class="det">v6: mid/high cover, largest of over Manly '+pct(r.c)+'%, 100 km out to sea '+pct(r.e100)+'% and 200 km out '+pct(r.e200)+'%, × clear low '+pct(1-r.lo)+'% × (1 − low or mid cloud 200-400 km inland '+pct(r.thickW)+'%) = '+r.s6+'</div>';
+    const v3Det='<div class="det">v3: mid/high cover '+pct(r.c)+'% × clear low '+pct(1-r.lo)+'%'+(r.rain>CFG.rainCut?' × rain 0.3':'')+' = '+r.s3+'</div>';
+    const satDet=!isPast?'':!sat?'<div class="det na">v6: satellite cloud '+(waiting?'logged tomorrow morning':'not logged for this evening')+'</div>'
+      :'<div class="det">v6 on the satellite cloud at '+sydTime(sat.scan_utc)+', after sunset: mid/high cover, largest of over Manly '+sat.over_cover+'%, 0-100 km out to sea '+sat.e100_cover+'% and 100-200 km out '+sat.e200_cover+'%, × clear low '+(100-sat.over_low)+'% × (1 − thick cloud 100-400 km inland '+sat.thick+'%) = '+sat.sat_v6
+        +(hasPre?' · scan 70 min before sunset ('+sydTime(sat.pre_scan_utc)+'): '+sat.pre_v6+' '+duskLabel(sat.pre_v6,sat.pre_over_low/100)[0]:'')+'</div>';
+    const inWindow=t<today&&today-t<7*864e5;
+    const mx=inWindow&&metar?metarNear(metar,t):null;
+    const airport=!inWindow?(t<today?'<div class="det na">Sydney Airport: older than its 7-day archive</div>':''):mx?'<div class="det">Sydney Airport '+mx.time+': '+metarText(mx)+'</div>'
+      :'<div class="det na">Sydney Airport: '+(metar?'no report near sunset':'not available')+'</div>';
+    DUSK_ROWS.push({date:d,sunset:ss.slice(11),...r,soft:hasSoft?o.soft_pink_peak:'',softMin:hasSoft?o.soft_pink_min:'',sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:''});
+    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunset '+ss.slice(11)+'</span><span>'
+      +(lab6?'<span class="badge '+lab6[1]+'" title="forecast v6: cover over Manly or out to sea, x clear low, x (1 - cloud inland); on test since 10 Dec">v6 '+lab6[0]+' '+r.s6+'</span> ':'')
+      +'<span class="badge v2 '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky, as at dawn; on test since 10 Dec">v3 '+lab3[0]+' '+r.s3+'</span>'
+      +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
+      +strip
+      +'<div class="bars">'+v6Bar+v3Bar+satBars+obsBar+'</div>'
+      +obsDet+v6Det+v3Det+satDet
+      +'<div class="det">cloud over Manly at '+key.slice(11)+': low '+pct(r.lo)+'% · mid '+pct(r.mid)+'% · high '+pct(r.hi)+'% · rain '+r.rain+'mm</div>'
+      +airport
+      +'</div>';
+  });
+  document.getElementById('duskOut').innerHTML=html;
+}
+function duskCsv(){
+  const h='date,sunset,low,mid,high,cover,rain,e100_cover,e200_cover,thick_w,score_v3,score_v6,soft_pink_peak,soft_pink_min,sat_v6,pre_v6,metar_time,metar_cloud';
+  const body=DUSK_ROWS.map(r=>[r.date,r.sunset,pct(r.lo),pct(r.mid),pct(r.hi),pct(r.c),r.rain,pct(r.e100),pct(r.e200),pct(r.thickW),r.s3,r.s6==null?'':r.s6,r.soft,r.softMin,r.sat_v6,r.pre_v6,r.metar_time,r.metar_cloud].join(',')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h+'\n'+body],{type:'text/csv'}));a.download='pinkdusk_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
+}
+const DAWN_SUB=document.getElementById('sub').textContent, DAWN_FOOT=document.getElementById('foot').textContent;
+function setMode(m){
+  MODE=m; const dusk=m==='dusk';
+  for(const [id,on] of [['mDawn',!dusk],['mDusk',dusk]]){const b=document.getElementById(id);b.classList.toggle('on',on);b.setAttribute('aria-selected',String(on))}
+  document.getElementById('out').hidden=dusk; document.getElementById('duskOut').hidden=!dusk;
+  document.getElementById('sub').textContent=dusk?DUSK_SUB:DAWN_SUB;
+  document.getElementById('foot').textContent=dusk?DUSK_FOOT:DAWN_FOOT;
+  history.replaceState(null,'',dusk?'#dusk':location.pathname+location.search);
+  if(dusk&&!duskStarted){duskStarted=true;runDusk().catch(e=>document.getElementById('duskOut').textContent='Error: '+e.message)}
+}
+document.getElementById('mDawn').onclick=()=>setMode('dawn');
+document.getElementById('mDusk').onclick=()=>setMode('dusk');
 run().catch(e=>document.getElementById('out').textContent='Error: '+e.message);
+if(location.hash==='#dusk')setMode('dusk');
 </script>
 </body>
 </html>
