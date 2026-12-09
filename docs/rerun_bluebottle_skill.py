@@ -1,4 +1,4 @@
-"""Cabbage Tree Bay bluebottle skill test (9 Oct 2026).
+"""Cabbage Tree Bay bluebottle skill test (9 Oct 2026; moved to the 24 h model 9 Dec 2026).
 
 Reproduces every number in the "Does it work?" section of
 bluebottle-model.html. Python 3, standard library only.
@@ -14,7 +14,10 @@ Cases  : iNaturalist Physalia records within RADIUS_KM of the bay centre, collap
          time (Sydney local), noon when no time is recorded.
 Wind   : ERA5 hourly 10 m wind from Open-Meteo, Sydney local time.
 Score  : onshore(t) = mean over the W hourly readings ending at t of
-         speed * max(0, cos(dir - aspect)).  The app runs aspect 82, W = 3.
+         speed * max(0, cos(dir - aspect)).  The app runs aspect 82, W = 24, and
+         bands the result at 8 / 12 / 17 km/h in its own WillyWeather units (ERA5 x CUR).
+Day colour: what the card shows, each day's WORST hourly position (max over its 24 hours),
+         banded at 25 / 50 / 75; scored against every other day of the record.
 Controls (two designs, both at the SAME clock hour as the case, so the sea-breeze
 cycle cancels):
   'all'    : every day of the record (2010-2026) except +/-3 days of any case.
@@ -30,6 +33,11 @@ CSV = os.path.join(HERE, 'data', 'obs_sydney.csv')
 GRID = sys.argv[1] if len(sys.argv) > 1 else 'off'     # 'off' = 33.75S 151.50E (open ocean), 'coast' = 33.75S 151.25E
 RADIUS_KM = float(sys.argv[2]) if len(sys.argv) > 2 else 0.8
 CENTRE = (-33.7995, 151.2930)
+# The app's model since 9 Dec 2026 (index.html BBF_WINDOW_H, BBF_THRESHOLDS, BBF_SEASON_MULT).
+W_APP = 24                  # hours in the trailing mean of onshore wind
+TH_APP = [8, 12, 17]        # band edges, km/h in the app's WillyWeather units
+CUR = 0.909                 # app km/h per ERA5 km/h: median ratio of daily maxima, 54 days Oct-Dec 2026.
+                            # Applied wherever a value meets a threshold or is plotted; AUCs ignore it.
 
 def hav(a, b, c, d):
     r = math.pi / 180
@@ -208,26 +216,26 @@ R = {'grid': GRID, 'radius_km': RADIUS_KM, 'n_case_days': len(case_days),
      'first': case_days[0], 'last': case_days[-1]}
 
 for design in ('all', 'season'):
-    p = scores(82, 3, 0, design)
+    p = scores(82, W_APP, 0, design)
     a = auc(p); lo, hi = boot(p)
     R[f'auc_{design}'] = [round(a, 3), round(lo, 3), round(hi, 3)]
-    print(f'AUC aspect82 W3 [{design}]: {a:.3f}  90% CI {lo:.3f}-{hi:.3f}  (n={len(p)})')
+    print(f'AUC aspect82 W{W_APP} [{design}]: {a:.3f}  90% CI {lo:.3f}-{hi:.3f}  (n={len(p)})')
 
 # window sweep
 R['window'] = {}
 for design in ('all', 'season'):
     R['window'][design] = []
-    for W in (1, 2, 3, 6, 9, 12, 24, 48):
+    for W in (1, 2, 3, 6, 9, 12, 18, 24, 30, 36, 48, 72):
         a = auc(scores(82, W, 0, design))
         R['window'][design].append([W, round(a, 3)])
     print('window', design, R['window'][design])
 
-# lag shift (3 h window ending L hours before the sighting)
+# lag shift (W_APP window ending L hours before the sighting)
 R['lag'] = {}
 for design in ('all', 'season'):
     R['lag'][design] = []
     for L in (0, 3, 6, 9, 12, 18, 24, 36, 48, 72):
-        a = auc(scores(82, 3, L, design))
+        a = auc(scores(82, W_APP, L, design))
         R['lag'][design].append([L, round(a, 3)])
     print('lag', design, R['lag'][design])
 
@@ -236,17 +244,17 @@ R['aspect'] = {}
 for design in ('all', 'season'):
     R['aspect'][design] = []
     for asp in range(0, 360, 5):
-        a = auc(scores(asp, 3, 0, design))
+        a = auc(scores(asp, W_APP, 0, design))
         R['aspect'][design].append([asp, round(a, 3)])
     best = max(R['aspect'][design], key=lambda x: x[1])
     print('aspect', design, 'best', best, 'at82', [x for x in R['aspect'][design] if x[0] == 80 or x[0] == 85])
 
-# distributions + band likelihood ratios (all-days controls, aspect 82, W 3)
-p = scores(82, 3, 0, 'all')
-case_vals = [cs for cs, _ in p]
+# distributions + band likelihood ratios (all-days controls, aspect 82, W_APP), in app units
+p = scores(82, W_APP, 0, 'all')
+case_vals = [CUR * cs for cs, _ in p]
 ctl_pool = []
 for cs, ctl in p:
-    ctl_pool.extend(ctl)
+    ctl_pool.extend(CUR * v for v in ctl)
 R['case_vals'] = [round(v, 2) for v in case_vals]
 # compress control distribution into a 0.5 km/h histogram (0..40)
 edges = [x * 0.5 for x in range(0, 81)]
@@ -259,7 +267,7 @@ def hist(vals):
     return [round(c / t, 5) for c in h]
 R['ctl_hist'] = hist(ctl_pool)
 R['case_hist'] = hist(case_vals)
-TH = [0, 2, 4, 6, 12, 1e9]
+TH = [0] + TH_APP + [1e9]
 bands = []
 for lo, hi in zip(TH[:-1], TH[1:]):
     cf = sum(1 for v in case_vals if lo < v <= hi or (lo == 0 and v == 0)) / len(case_vals)
@@ -277,8 +285,8 @@ ks = sorted(ctl_pool)
 R['ctl_quartiles'] = [round(ks[int(0.25 * len(ks))], 1), round(ks[int(0.5 * len(ks))], 1), round(ks[int(0.75 * len(ks))], 1)]
 print('case quartiles', R['case_quartiles'], 'control quartiles', R['ctl_quartiles'])
 
-# wind vectors (3 h mean, meteorological FROM direction) for cases, and a control sample
-def vec(i, W=3):
+# wind vectors (W_APP mean, meteorological FROM direction) for cases, and a control sample
+def vec(i, W=W_APP):
     u = v = 0.0
     for j in range(i - W + 1, i + 1):
         th = math.radians(dirn[j])
@@ -288,7 +296,7 @@ def vec(i, W=3):
 cv = []
 for d in case_days:
     i = idx.get(iso(d, cases[d]['hr']))
-    if i is not None:
+    if i is not None and i >= W_APP - 1:
         u, v = vec(i)
         cv.append([round(u, 2), round(v, 2), d])
 rnd = random.Random(11)
@@ -296,7 +304,7 @@ kv = []
 for _ in range(600):
     d = rnd.choice(case_days); x = rnd.choice(control_sets[d]['all'])
     k = idx.get(iso(x.isoformat(), cases[d]['hr']))
-    if k is not None and k >= 3:
+    if k is not None and k >= W_APP - 1:
         u, v = vec(k); kv.append([round(u, 2), round(v, 2)])
 R['case_vec'] = cv; R['ctl_vec'] = kv
 R['case_days'] = [[d, cases[d]['n'], cases[d]['hr']] for d in case_days]
@@ -310,10 +318,10 @@ for _ in range(2000):
     for d in case_days:
         hr = cases[d]['hr']; i = idx.get(iso(d, hr))
         if i is None: continue
-        cs = fast_on(P82, i, 3, 0)
-        ks = _ctl_idx[(d, 'all')]
+        cs = fast_on(P82, i, W_APP, 0)
+        ks = [k for k in _ctl_idx[(d, 'all')] if k >= W_APP - 1]
         pick = [ks[rnd3.randrange(len(ks))] for _ in range(3)]
-        vals = [fast_on(P82, k, 3, 0) for k in pick]
+        vals = [fast_on(P82, k, W_APP, 0) for k in pick]
         num += sum(1.0 if cs > v else 0.5 if cs == v else 0.0 for v in vals) / 3; n += 1
     dist3.append(num / n)
 dist3.sort()
@@ -327,14 +335,14 @@ def sp_scores(design):
     for d in case_days:
         hr = cases[d]['hr']; i = idx.get(iso(d, hr))
         if i is None: continue
-        out.append(((Ps[i+1]-Ps[i-2])/3, [(Ps[k+1]-Ps[k-2])/3 for k in _ctl_idx[(d, design)] if k >= 2]))
+        out.append(((Ps[i+1]-Ps[i+1-W_APP])/W_APP, [(Ps[k+1]-Ps[k+1-W_APP])/W_APP for k in _ctl_idx[(d, design)] if k >= W_APP - 1]))
     return out
 for design in ('all', 'season'):
     R['auc_speed_'+design] = round(auc(sp_scores(design)), 3)
     print('plain speed AUC', design, R['auc_speed_'+design])
 
 # ---- operational model score: windPos x seasonMult (clamped 6..94), as index.html runs it
-TH3 = [4, 6, 12]
+TH3 = TH_APP                # positions take CUR * onshore, as the app's own wind
 SM = [1.0, 1.0, 0.9, 0.6, 0.35, 0.2, 0.15, 0.2, 0.9, 1.0, 1.0, 1.0]   # BBF_SEASON_MULT since 9 Oct 2026
 def rawpos(o):
     bi = 0
@@ -349,10 +357,11 @@ mpairs = []
 for d in case_days:
     hr = cases[d]['hr']; i = idx.get(iso(d, hr))
     if i is None: continue
-    cs = modelpos(fast_on(P82, i, 3, 0), int(d[5:7]) - 1)
+    cs = modelpos(CUR * fast_on(P82, i, W_APP, 0), int(d[5:7]) - 1)
     ctl = []
     for k in _ctl_idx[(d, 'all')]:
-        ctl.append(modelpos(fast_on(P82, k, 3, 0), int(times[k][5:7]) - 1))
+        if k >= W_APP - 1:
+            ctl.append(modelpos(CUR * fast_on(P82, k, W_APP, 0), int(times[k][5:7]) - 1))
     mpairs.append((cs, ctl))
 a = auc(mpairs); lo_, hi_ = boot(mpairs)
 R['auc_model_all'] = [round(a, 3), round(lo_, 3), round(hi_, 3)]
@@ -364,10 +373,10 @@ for name, edge in (('moderate_plus', 25), ('high_plus', 50), ('extreme', 75)):
     tpr = sum(1 for v in mc if v >= edge) / len(mc); fpr = sum(1 for v in mk if v >= edge) / len(mk)
     R['model_rates'][name] = [round(tpr, 3), round(fpr, 3)]
     print('  %s: sighting-days flagged %.2f, other days flagged %.2f' % (name, tpr, fpr))
-# wind-only rates at onshore > 6 km/h
-oc = [cs for cs, _ in p]; ok_ = [v for _, c in p for v in c]
-R['wind_rates_gt6'] = [round(sum(1 for v in oc if v > 6)/len(oc), 3), round(sum(1 for v in ok_ if v > 6)/len(ok_), 3)]
-print('  wind-only onshore>6: sighting-days %.2f, other days %.2f' % tuple(R['wind_rates_gt6']))
+# wind-only rates above the first edge (app units)
+oc = case_vals[:]; ok_ = ctl_pool[:]
+R['wind_rates_gt_low'] = [round(sum(1 for v in oc if v > TH_APP[0])/len(oc), 3), round(sum(1 for v in ok_ if v > TH_APP[0])/len(ok_), 3)]
+print('  wind-only onshore>%g: sighting-days %.2f, other days %.2f' % ((TH_APP[0],) + tuple(R['wind_rates_gt_low'])))
 # Hewitt-style feature: daily mean onshore of the PREVIOUS calendar day
 def prevday(dstr):
     d0 = (dt.date.fromisoformat(dstr) - dt.timedelta(days=1)).isoformat()
@@ -383,7 +392,7 @@ for design in ('all', 'season'):
         pp.append((cs, ctl))
     R['auc_prevday_' + design] = round(auc(pp), 3)
     print('previous-day daily-mean onshore AUC', design, R['auc_prevday_' + design])
-# ROC curves (pooled controls) for onshore (3 h) and the operational score
+# ROC curves (pooled controls) for onshore (W_APP, app units) and the operational score
 def roc(cv, kv, steps):
     out = []
     for t in steps:
@@ -391,7 +400,7 @@ def roc(cv, kv, steps):
     return out
 R['roc_onshore'] = roc(oc, ok_, [x * 0.5 for x in range(0, 80)] + [1e9])
 R['roc_model'] = roc(mc, mk, list(range(0, 101, 2)) + [1e9])
-# likelihood ratios on the SHIPPED band edges (0-4, 4-6, 6-12, >12) and the fitted ones (0-2, 2-6, 6-12, >12)
+# likelihood ratios on the app's band edges (app units), at the sighting hour
 def lr(edges):
     res = []
     for lo, hi in zip(edges[:-1], edges[1:]):
@@ -399,8 +408,24 @@ def lr(edges):
         cf = sum(1 for v in oc if inb(v)) / len(oc); kf = sum(1 for v in ok_ if inb(v)) / len(ok_)
         res.append([lo, None if hi > 1e8 else hi, sum(1 for v in oc if inb(v)), round(cf, 3), round(kf, 3), round(cf / kf, 2) if kf else None])
     return res
-R['lr_shipped'] = lr([0, 4, 6, 12, 1e9]); R['lr_fitted'] = lr([0, 2, 6, 12, 1e9])
-print('LR shipped edges', R['lr_shipped']); print('LR fitted edges', R['lr_fitted'])
+R['lr_shipped'] = lr([0] + TH_APP + [1e9])
+print('LR at the app edges', R['lr_shipped'])
+# ---- as the card shows it: each day's WORST hourly position (wind x season), banded.
+# Cases = sighting-days; controls = every day of the record outside +/-3 days of a case.
+def daycolour(dstr):
+    i0 = idx.get(dstr + 'T00:00')
+    if i0 is None or i0 < W_APP - 1 or i0 + 24 > N:
+        return None
+    m0 = int(dstr[5:7]) - 1
+    return int(min(3, max(modelpos(CUR * fast_on(P82, i, W_APP, 0), m0) for i in range(i0, i0 + 24)) // 25))
+cday = [b for b in (daycolour(d) for d in case_days) if b is not None]
+kday = [b for b in (daycolour(x.isoformat()) for x in all_dates) if b is not None]
+R['lr_day'] = []
+for k in range(4):
+    nc = sum(1 for b in cday if b == k); cf = nc / len(cday); kf = sum(1 for b in kday if b == k) / len(kday)
+    R['lr_day'].append([k, nc, round(cf, 3), round(kf, 3), round(cf / kf, 2) if kf else None])
+R['auc_day_all'] = round(sum((sum(1 for v in kday if c > v) + 0.5 * sum(1 for v in kday if c == v)) / len(kday) for c in cday) / len(cday), 3)
+print('day colour as the card shows it [band, n_case, case_frac, ctl_frac, LR]:', R['lr_day'], 'AUC', R['auc_day_all'])
 # monthly sighting-days at the bay
 mon = [0]*12
 for d in case_days: mon[int(d[5:7]) - 1] += 1

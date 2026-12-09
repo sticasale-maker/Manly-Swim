@@ -1,4 +1,5 @@
-"""Bluebottle brief, extra analyses (9 Oct 2026): whether waves, swell or Stokes drift add to the
+"""Bluebottle brief, extra analyses (9 Oct 2026; wind term moved to 24 h, 9 Dec 2026): whether waves,
+swell or Stokes drift add to the
 wind, and the wind and swell roses. Reproduces Figs 5-7 and the wave
 table of bluebottle-model.html. Python 3, standard library only.
 
@@ -15,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CACHE = os.path.join(HERE, 'wx_cache')
 CSV = os.path.join(HERE, 'data', 'obs_sydney.csv')
 OM = 'timezone=Australia%2FSydney'
+W_APP = 24                  # the app's wind term: mean onshore over the past 24 h (since 9 Dec 2026)
 
 def fetch(path, url):
     if not os.path.exists(path):
@@ -104,12 +106,12 @@ class W:
             P.append(P[-1] + self.s[j] * max(0.0, math.cos(math.radians(self.d[j]) - c)))
         self.P = P
         self.days = sorted({x[:10] for x in self.t})
-    def on(self, i, Wn=3):
+    def on(self, i, Wn=W_APP):
         if i is None or i - Wn + 1 < 0: return None
         return (self.P[i + 1] - self.P[i - Wn + 1]) / Wn
-    def at(self, day, hr, Wn=3):
+    def at(self, day, hr, Wn=W_APP):
         return self.on(self.idx.get(f'{day}T{hr:02d}:00'), Wn)
-    def daymax(self, day, Wn=3, upto=23):
+    def daymax(self, day, Wn=W_APP, upto=23):
         v = [self.at(day, h, Wn) for h in range(0, upto + 1)]
         v = [x for x in v if x is not None]
         return max(v) if v else None
@@ -211,7 +213,7 @@ def auc_of(fn, design='all', ds=None, pl=None):
 
 R = {}
 print('ERA5 total waves, 2010-2026, bay cases at the observation hour')
-for k, lab in [('wind', 'wind onshore 3 h (reference)'), ('hs', 'Hs, any direction'), ('hs_on', 'Hs x onshore cos'),
+for k, lab in [('wind', 'wind onshore 24 h (reference)'), ('hs', 'Hs, any direction'), ('hs_on', 'Hs x onshore cos'),
                ('period', 'mean period'), ('stokes', 'Stokes surface drift, any direction'),
                ('stokes_on', 'Stokes drift, onshore component'), ('drift_sum', 'wind drift (2 %) + onshore Stokes')]:
     a1 = auc_of(feat_era(k), 'all'); a2 = auc_of(feat_era(k), 'season')
@@ -277,7 +279,7 @@ def rose(vals, classes):
     return [[round(x / n, 5) for x in row] for row in r], n
 wt, ws, wd = ERA
 R['wind_rose_all'], _ = rose(zip(ws, wd), WCL)
-def wmean(i, n=3):
+def wmean(i, n=W_APP):
     u = v = 0.0
     for j in range(i - n + 1, i + 1):
         th = math.radians(wd[j]); u += ws[j] * math.sin(th); v += ws[j] * math.cos(th)

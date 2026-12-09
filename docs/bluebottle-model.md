@@ -1,6 +1,6 @@
 # Bluebottle forecast band — model & provenance
 
-Cabbage Tree Bay / South Steyne, Manly. `BBF_` system in `index.html`. Last updated 2026-07.
+Cabbage Tree Bay / South Steyne, Manly. `BBF_` system in `index.html`. Last updated 2026-12-09.
 
 A short, honest record of where the numbers come from, so the model's justification lives in the
 repo rather than in a chat log. This band is a wind-driven forecast and is entirely separate from
@@ -13,9 +13,11 @@ governed by onshore wind, not by waves or water temperature. The card:
 
 1. projects the forecast wind onto the bay's shoreline orientation (`BBF_ASPECT = 82°`, ENE),
    keeping only the onshore component (`max(0, cos(windFrom − 82°)) × speed`);
-2. averages that onshore component over the 3 hours up to the selected time;
+2. averages that onshore component over the 24 hours up to the selected time (`BBF_WINDOW_H`); no
+   reading (grey) unless the readings reach back 18 h and the newest is under 3 h old;
 3. maps the result to a four-band scale — displayed **Low / Moderate / High / Extreme**
-   (internal keys `low/building/elevated/high` unchanged) — via thresholds `[4, 6, 12] km/h`;
+   (internal keys `low/building/elevated/high` unchanged) — via thresholds `[8, 12, 17] km/h`
+   in the app's own WillyWeather units;
 4. caps the band in the cooler months, when few bluebottles are offshore to arrive.
 
 It reports **relative risk** (how a day compares with an average day), not an absolute probability.
@@ -24,9 +26,9 @@ It reports **relative risk** (how a day compares with an average day), not an ab
 
 Steps 1–4 are the calibrated per-hour model. The **card** is a 5-day strip — one colour per day,
 not a slider-following hour, because stamping a band with a clock time would imply a resolution the
-model doesn't have. A day's colour is its **worst 3-hour window**: the maximum across the day of the
-per-hour band. Each hourly value is already a 3-hour trailing mean of onshore wind, so a single gust
-can't spike it — it takes roughly three hours of sustained onshore to move — and taking the day's
+model doesn't have. A day's colour is its **worst reading**: the maximum across the day of the
+per-hour band. Each hourly value is already a 24-hour trailing mean of onshore wind, so a single gust
+can't spike it — it takes a sustained onshore push to move — and taking the day's
 maximum then answers "do conditions favour arrival at any point today?" while the smoothing keeps a
 fluke from turning a whole day red. This aggregation changes no threshold, multiplier, or cap; it
 only summarises the per-hour output to a day. A day past the wind-forecast horizon (the wind feed is
@@ -57,12 +59,40 @@ on 2026-10-09, see §5). So a windy
 July day (that would read Extreme in January) eases smoothly down to Low instead of hitting a
 ceiling. This **changes the verdict**, not just the chart: deep-winter windy days that the cap
 floored at "Moderate" now read Low — arguably more honest (winter is near-zero). The wind
-thresholds `[4,6,12]` and the relative-risk multipliers are **unchanged**; only the wind↔season
+thresholds (then `[4,6,12]`) and the relative-risk multipliers were **unchanged**; only the wind↔season
 *combination* changed (clip → multiply). `BBF_SEASON_CAP` is retained in code for reference but no
 longer read. The `BBF_SEASON_MULT` values share the cap's validated seasonal shape (Bourg et al.
 2022: ~50% summer, near-zero winter) but are an approximate envelope — retune against the monthly
 abundance in `data/obs_sydney.csv` if a precise fit is wanted. The dashed "seasonal cap" chart line
 was removed (there is no hard cap to mark).
+
+**MODEL change (2026-12-09, owner) — 24 h window, new thresholds.** Step 2 averaged the past
+**3 h**; it now averages the past **24 h** (`BBF_WINDOW_H`), and step 3's thresholds moved from
+`[4, 6, 12]` to **`[8, 12, 17]` km/h**. Why:
+- *The 3 h choice rested on a flawed sweep.* The July fit (`Bluebottle_phase1.py`) scored
+  background days at 08:00 while cases were scored at their observation time, which favours short
+  windows (it gave 3 h 0.81, 24 h 0.72). Against same-clock-hour controls the order reverses (§5).
+- *Skill.* Same-hour AUC at the bay climbs from 0.77 at 3 h to a plateau from 18 to 36 h (0.80 at
+  24 h) and falls by 72 h (0.75). Across 456 sighting-days at 21 Sydney beaches (iNaturalist to Dec
+  2026) 24 h beats 3 h by +0.03 to +0.04. 24 h also matches the one-day lead in Bourg et al. (2022)
+  and Hewitt et al. (2026), and the shelf-crossing time at 1.7–2.7 % of the wind.
+- *The old card had stopped discriminating.* With `[4, 6, 12]` on a 3 h mean, the day colour was
+  Extreme on ~72 % of Sep–Mar days (16 years of ERA5) and on 45 of the last 60 days, and its measured
+  day-colour LRs at the bay were 0.06 / 0.62 / 0.83 / 2.06 against the labelled 0.4 / 1.3 / 2.3 / 3.3.
+- *Thresholds.* `[8, 12, 17]` are the rounded quartiles (8.4 / 12.3 / 16.9 km/h) of each day's worst
+  24 h reading on those 456 sighting-days, i.e. the July rule applied to the quantity the card shows,
+  in the app's units: ERA5 open-ocean onshore × 0.909, the median ratio of daily maxima between the
+  app's logged WillyWeather wind and that ERA5 cell over 54 days (Oct–Dec 2026). Sep–Mar day colours
+  are then Low 35 % / Moderate 23 % / High 26 % / Extreme 16 %.
+- *Multipliers kept.* The bay's measured day-colour LRs are now 0.16 / 1.57 / 2.58 / 3.39 (§5), in step
+  with the displayed 0.4 / 1.3 / 2.3 / 3.3×, so the labels stand. Across the 21 beaches they are
+  0.48 / 1.64 / 2.06 / 2.12: same order, flatter at the top (owner kept the labels, 9 Dec 2026).
+- *Coverage guards* (`BBF_MIN_BACK_H` 18, `BBF_MIN_READINGS` 6, `BBF_MAX_LAG_H` 3): a mean over the
+  first hours of the matrix, or one carried past the end of the wind forecast, is not a 24 h reading,
+  so it shows grey. The 3 h window already stopped 2 h past the last wind; this keeps that.
+Season multiplier, 82° aspect, the day = worst-reading rule and the 4-hourly chart are unchanged.
+Derivation (owner's Drive, not in this repo): `data-exports/bluebottle-24h-2026-12-09/`, with the
+proposal, the scripts and their results (`candidates.json`, `thresholds.json`, `window_sweep.json`).
 
 ## 2. Source data
 
@@ -97,16 +127,18 @@ events can't leak).
 
 ## 4. How each parameter was set
 
-- **Lag window (3 h):** chosen by sweeping `[1, 2, 3, 6, 9, 12, 24, 48] h`. Single-feature AUC
-  peaks in the 1–6 h band (3 h nominally sharpest) and collapses beyond ~9 h — consistent with a
-  recent-push mechanism. 3 h was selected as the responsive, near-optimal window.
+- **Window (24 h since 2026-12-09; was 3 h):** the July sweep `[1, 2, 3, 6, 9, 12, 24, 48] h` put the
+  peak at 1–6 h, but scored background days at 08:00 and cases at their observation time, which
+  favours short windows. With same-clock-hour controls (`docs/rerun_bluebottle_skill.py`, now
+  `[1 … 72] h`) AUC is flat from 18 to 36 h and falls by 72 h; 24 h sits mid-plateau. See §1.
 - **Aspect (82°):** set from the bay's orientation (ENE open exposure), cross-checked against the
   site's own fetch geometry (`CHOP_FETCH_M`, exposure peak NNE) and validated empirically — a
   fetch-by-direction weighting scores the same as the plain 82° cosine (0.79 vs 0.78), so the
   simple cosine at 82° is retained. Tuning knob.
-- **Thresholds (2 / 6 / 12 km/h):** round numbers placed near the empirical quartiles of prior-3 h
-  onshore wind on stranding-days (25/50/75th ≈ 1.4 / 7.8 / 13.4 km/h), then sanity-checked to give
-  a monotonic, well-separated risk gradient.
+- **Thresholds (8 / 12 / 17 km/h since 2026-12-09):** the rounded quartiles of each day's worst 24 h
+  onshore reading on 456 sighting-days at 21 Sydney beaches, in app (WillyWeather) units; see §1.
+  History: July fit 2 / 6 / 12 on prior-3 h onshore (stranding-day quartiles ≈ 1.4 / 7.8 / 13.4
+  km/h); first edge raised 2 → 4 on 2026-08-03 (display conservatism).
 - **Multipliers (0.4 / 1.3 / 2.3 / 3.3×):** each band's stranding-day share divided by the overall
   stranding-day share in the matched set — i.e. relative risk versus a typical day at the same
   beach, over 2021–2026. Because the matched set is 1 : 3.7 case:control (not the true base rate),
@@ -134,7 +166,7 @@ events can't leak).
   > not the cap. Recorded rather than quietly corrected, because the next person to retune this
   > will otherwise rediscover the same gap. `verify_bluebottle_data.js` prints the comparison.
 
-## 5. Validation (9 Oct 2026)
+## 5. Validation (9 Oct 2026; window and thresholds re-run 9 Dec 2026)
 
 Reproducible from the repository: `docs/rerun_bluebottle_skill.py` (bay skill),
 `docs/rerun_bluebottle_extras.py` (waves, swell, Stokes) and `analysis/bluebottle/`
@@ -144,33 +176,35 @@ Reproducible from the repository: `docs/rerun_bluebottle_skill.py` (bay skill),
   2011–2026, at the day's first observation time (noon for 5 days with none). Controls: every
   other day of 2010–2026 at the same clock hour (±3 days around cases excluded), so the sea-breeze
   cycle cancels; and a same-season design (±30 days of year) that removes the annual wind cycle.
-- **Cabbage Tree Bay: AUC 0.77** (90% CI 0.71–0.82) for 3 h onshore at 82° vs every day; **0.69**
-  (0.62–0.76) vs same season. Wind speed alone 0.53: direction carries all the skill. Other radii
-  and the coastal ERA5 cell give 0.73–0.77. The operational band (wind × season) scores **0.77**.
+- **Cabbage Tree Bay: AUC 0.80 (90% CI 0.76–0.84)** for 24 h onshore at 82° vs every day; **0.71 (90% CI 0.65–0.77)** vs same
+  season. Wind speed alone 0.52: direction carries all the skill. Other radii and the coastal ERA5
+  cell give 0.76–0.81. The operational score (wind × season) at the sighting hour scores **0.82**;
+  the day colour the card shows (each day's worst reading, four colours) scores **0.79**. All in
+  ERA5 scaled ×0.909 to app units where a threshold is involved; AUCs do not depend on it.
   Nothing is fitted on these cases, so no cross-validation is needed for this number.
-- **Year-blocked held-out** (`analysis/bluebottle/bb_aspect_refit.py`: folds = the case's year,
+- **Year-blocked held-out, 3 h model** (`analysis/bluebottle/bb_aspect_refit.py`: folds = the case's year,
   controls travel with their case, day-max feature on both sides): 0.66 across 21 beaches, 0.72
   for the Cabbage Tree Bay rows (23 cases).
-- **Window:** AUC rises with the trailing window to 24 h (0.80 every day / 0.71 same season), then
-  falls by 48 h, matching the one-day lag in Bourg et al. (2022) and the day-before mean in
-  Hewitt et al. (2026). The model keeps 3 h for now; the gain is within noise and a 24 h window
-  would need new thresholds.
-- **Aspect:** optimum 80° vs every day, 50° (NE) vs same season. 82° kept.
+- **Window:** AUC 0.77 at 3 h, 0.80 at 18 h, 0.80 at 24 h, 0.80 at 36 h, 0.75 at 72 h (every day); same
+  season 0.69 / 0.72 / 0.71 / 0.70 / 0.64. A plateau from 18 to 36 h, matching the one-day lag in
+  Bourg et al. (2022) and the day-before mean in Hewitt et al. (2026). The model uses 24 h.
+- **Aspect (24 h):** optimum 75° vs every day, 70° vs same season; 82° is within 0.01 of both. Kept.
 - **Season.** 14 of the 40 bay sighting-days fall in Sep–Oct, spread over ten years, matching the
   spring peak in Hewitt et al. (2026). `BBF_SEASON_MULT` was lifted for Sep–Nov on 9 Oct 2026
-  (owner): Sep 0.9, Oct 1.0, Nov 1.0, winter unchanged. Bay AUC of the operational band 0.750 →
-  0.766; 21-beach year-blocked held-out 0.671 → 0.681. A month term learned from the data adds no
+  (owner): Sep 0.9, Oct 1.0, Nov 1.0, winter unchanged. On the 3 h model, bay AUC of the operational
+  band 0.750 → 0.766; 21-beach year-blocked held-out 0.671 → 0.681. A month term learned from the data adds no
   held-out lift (`analysis/bluebottle/month_term.py`: bay wind 0.720, wind + month 0.681, wind ×
   in-fold abundance 0.687): presence-only records cannot separate abundance from observer effort.
-- **Band likelihood ratios** (share of sighting-days ÷ share of all days, ≈ relative risk):
-  Low 0.30, Moderate 1.52, High 1.67, Extreme 2.29, against the model's displayed 0.4 / 1.3 / 2.3 /
-  3.3×. Same shape, flatter at the top; the middle bands rest on three days each.
+- **Band likelihood ratios** (share of sighting-days ÷ share of all other days, ≈ relative risk).
+  Day colours as the card shows them: Low / Moderate / High / Extreme **0.16 / 1.57 / 2.58 / 3.39**
+  (n = 4 / 9 / 15 / 12 sighting-days), against the displayed 0.4 / 1.3 / 2.3 / 3.3×. The 24 h wind band at the
+  sighting hour, before the season factor: 0.25 / 2.23 / 2.75 / 3.37.
 - **Waves, swell, Stokes drift.** Swell height scores 0.34 (sighting-days have *smaller* swell:
   median 0.7 m vs 1.0 m) and mean period 0.38: sighting-days are short wind-sea days. Onshore swell
   Stokes drift scores 0.56. Total onshore Stokes drift (u_s ≈ π³Hs²/(gT³)) is a median 1.7 cm/s on
-  sighting-days against 6–9 cm/s of wind drift (1.7–2.66 % of U10), about 20 % of the surface
+  sighting-days against 7–11 cm/s of wind drift (1.7–2.66 % of the 24 h onshore U10), about 22 % of the surface
   drift, but two-thirds of it is wind-sea Stokes that moves with the wind. Wind drift + onshore
-  Stokes scores 0.78 vs 0.77 for wind alone: no case for a wave term on this record.
+  Stokes scores 0.798 vs 0.802 for wind alone: no case for a wave term on this record.
 - **Independent corroboration:** onshore wind is the primary driver of *Physalia* beachings in
   the peer-reviewed literature (Bourg et al. 2022; Hewitt et al. 2026).
 

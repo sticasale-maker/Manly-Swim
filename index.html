@@ -578,7 +578,8 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
   .metric-block.sand-block .metric-track-labels { display: none; }
   /* ── Bluebottle risk strip (BBF_) ───────────────────────────────────────────
      One colour per day, like the swell day-picker. Each day is rated by its
-     WORST 3 h onshore-wind window (see bbfDayBand), so the colour reflects a
+     worst reading of the onshore wind averaged over the past 24 h (see
+     bbfDayBand), so the colour reflects a
      risk that holds through the day, not a single hour. Wind forecast only —
      separate from the community photo reports lower down. */
   .bbf-row { margin: 0 0 10px; }
@@ -13199,22 +13200,38 @@ if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitSlide
 //
 // PROVENANCE: every constant below is an estimate from a matched case-control
 // study on 705 iNaturalist Physalia records (Sydney). Skill at Cabbage Tree Bay:
-// AUC 0.77 on 40 sighting-days vs every day at the same clock hour (ERA5 wind,
-// docs/rerun_bluebottle_skill.py, 9 Oct 2026). Derivation, validation and
-// limitations: docs/bluebottle-model.md.
+// AUC 0.80 for the past-24 h onshore wind on 40 sighting-days vs every day at the
+// same clock hour (ERA5 wind, docs/rerun_bluebottle_skill.py); across 456
+// sighting-days at 21 Sydney beaches the 24 h window beats the old 3 h one by
+// +0.03 to +0.04 AUC (9 Dec 2026). Derivation, validation and limitations:
+// docs/bluebottle-model.md.
 // These are FITTED VALUES, not guesses — read that doc before retuning any of
 // them, and update it in the same commit if you do.
 const BBF_ASPECT = 82;               // Cabbage Tree Bay faces ~ENE (deg, wind-FROM). tuning knob
-const BBF_THRESHOLDS = [4, 6, 12];   // km/h mean onshore -> Low | Moderate | High | Extreme
-//   Building/first-warm bar raised 2->4 (2026-08-03): >2 km/h fired the warm band on
-//   near-calm days (e.g. 2.1 km/h) with no bluebottles, costing credibility. Display
-//   conservatism on top of the fitted relative risks; see docs/bluebottle-model.md.
+const BBF_THRESHOLDS = [8, 12, 17];  // km/h mean onshore over BBF_WINDOW_H -> Low | Moderate | High | Extreme
+//   Set 9 Dec 2026 (owner): the quartiles of the day's WORST 24 h reading on 456 sighting-days
+//   at 21 Sydney beaches (8.4 / 12.3 / 16.9 km/h), in the app's own WillyWeather units (about
+//   0.9 x the ERA5 cell). The old [4, 6, 12] on a 3 h mean left the day colour Extreme on ~72%
+//   of Sep-Mar days. See docs/bluebottle-model.md section 4.
+// Onshore wind is averaged over the past BBF_WINDOW_H hours (owner, 9 Dec 2026; was 3 h).
+// Skill climbs from 3 h to ~18 h, is flat to ~36 h and falls by 48-72 h; 24 h sits mid-plateau
+// and matches the one-day lead in Bourg et al. (2022) and Hewitt et al. (2026).
+const BBF_WINDOW_H = 24;
+// No reading (grey) unless at least BBF_MIN_READINGS readings reach back BBF_MIN_BACK_H
+// hours: a mean over the first few hours of the matrix is a different quantity, not a
+// weaker 24 h one. The newest reading must also be under BBF_MAX_LAG_H hours old, so the
+// reading stops where the wind forecast stops, as the 3 h window did, instead of carrying
+// the last day's wind on for another 18 h.
+const BBF_MIN_BACK_H = 18;
+const BBF_MIN_READINGS = 6;
+const BBF_MAX_LAG_H = 3;
 const BBF_BANDS = [
   // Fire-danger-style escalating labels so the current band's place in the full
   // spectrum is self-evident (Low < Moderate < High < Extreme) — "Building/Elevated"
   // didn't convey rank. INTERNAL `key`s are FROZEN (low/building/elevated/high):
   // BBF_RAIL, findIndex and the season cap all key off them; only display `label`
-  // changed (2026-08-03). rr = relative risk vs a typical day (unchanged / fitted).
+  // changed (2026-08-03). rr = relative risk vs a typical day. Measured for the 24 h day colours
+  // at the bay: 0.16 / 1.57 / 2.58 / 3.39 (40 sighting-days, docs/rerun_bluebottle_skill.py), so these stand.
   { key:'low', label:'Low', rr:0.4 }, { key:'building', label:'Moderate', rr:1.3 },
   { key:'elevated', label:'High', rr:2.3 }, { key:'high', label:'Extreme', rr:3.3 }
 ];
@@ -13228,15 +13245,16 @@ const BBF_SEASON_CAP = [3,3,3,2,1,1,1,1,2,3,3,3];  // Jan..Dec: max band index �
 // bay AUC 0.750 -> 0.766, 21-beach year-blocked held-out 0.671 -> 0.681. Winter unchanged.
 const BBF_SEASON_MULT = [1.0, 1.0, 0.9, 0.6, 0.35, 0.2, 0.15, 0.2, 0.9, 1.0, 1.0, 1.0];
 
-// wind3h: ~3 hourly readings UP TO the selected time, each {speedKmh, fromDeg}.
+// winds: the readings over the past BBF_WINDOW_H hours UP TO the selected time, each
+//   {speedKmh, fromDeg} (see bbfWindowWind).
 //   Source = the WILLYWEATHER WIND feed (windKmh/windDir) — NOT wind-wave
 //   (windWaveDir); bluebottles are wind-drifted sailors. cf. the windDir scar ~index.html:4642.
 // monthLocal: 0-indexed Sydney-LOCAL month of the selected time (never UTC).
 // Mean onshore component (km/h) of a wind sample. Offshore (cos<0) clamped to 0
 // BY DESIGN: offshore wind does not retrieve bluebottles already inshore. Null if
 // no finite reading — missing data must never read as a silent calm.
-function bbfOnshore(wind3h){
-  const w = (wind3h || []).filter(h => Number.isFinite(h.speedKmh) && Number.isFinite(h.fromDeg));
+function bbfOnshore(winds){
+  const w = (winds || []).filter(h => Number.isFinite(h.speedKmh) && Number.isFinite(h.fromDeg));
   if(!w.length) return null;
   let sum = 0;
   for(const h of w) sum += h.speedKmh * Math.max(0, Math.cos((h.fromDeg - BBF_ASPECT) * Math.PI/180));
@@ -13262,10 +13280,10 @@ function bbfBandForOnshore(onshore, monthLocal){
   return { onshore, key:b.key, label:b.label, rr:b.rr, pos, capped:false, seasonMult:sm, month:monthLocal };
 }
 
-// Per-hour band: mean prior-3h onshore -> band. This is the calibrated unit the
-// model was fitted on; the window aggregator below is built from its outputs.
-function bbfScore(wind3h, monthLocal){
-  return bbfBandForOnshore(bbfOnshore(wind3h), monthLocal);
+// Per-hour band: mean onshore over the past BBF_WINDOW_H hours -> band. This is the
+// calibrated unit; the day aggregator below is built from its outputs.
+function bbfScore(winds, monthLocal){
+  return bbfBandForOnshore(bbfOnshore(winds), monthLocal);
 }
 
 // ── BBF wiring helpers ────────────────────────────────────────────────────────
@@ -13278,28 +13296,41 @@ function bbfLocalMonth(dtStr){
   return Number.isFinite(m) ? m - 1 : null;     // 0-indexed, Sydney-local
 }
 
-// The ~3 h of wind UP TO and including T. Sliced by TIMESTAMP, not by row count,
-// so it stays correct if the feed's row spacing is ever not 1 h.
-function bbfLast3hWind(dtStr){
+// The past BBF_WINDOW_H hours of wind UP TO and including T. Sliced by TIMESTAMP, not by
+// row count, so it stays correct if the feed's row spacing is ever not 1 h (WillyWeather
+// goes 3-hourly near its horizon). Returns [] (no reading, grey) unless at least
+// BBF_MIN_READINGS finite readings reach back BBF_MIN_BACK_H hours and the newest is
+// under BBF_MAX_LAG_H hours old.
+function bbfWindowWind(dtStr){
   if (!dtStr || !Array.isArray(_matrix)) return [];
   const tsOf = s => new Date(String(s).replace(' ','T')).getTime();
   const t = tsOf(dtStr);
   if (!Number.isFinite(t)) return [];
-  const from = t - 3 * 3600 * 1000;
-  return _matrix
-    .filter(r => { const ts = tsOf(r.dateTime); return Number.isFinite(ts) && ts > from && ts <= t; })
-    .map(r => ({ speedKmh: r.windKmh, fromDeg: r.windDir }));
+  const H = 3600 * 1000;
+  const from = t - BBF_WINDOW_H * H;
+  const out = [];
+  let first = Infinity, last = -Infinity;
+  for (const r of _matrix){
+    const ts = tsOf(r.dateTime);
+    if (!Number.isFinite(ts) || ts <= from || ts > t) continue;
+    if (!Number.isFinite(r.windKmh) || !Number.isFinite(r.windDir)) continue;
+    if (ts < first) first = ts;
+    if (ts > last) last = ts;
+    out.push({ speedKmh: r.windKmh, fromDeg: r.windDir });
+  }
+  if (out.length < BBF_MIN_READINGS || t - first < BBF_MIN_BACK_H * H || t - last >= BBF_MAX_LAG_H * H) return [];
+  return out;
 }
 
 // ── DAILY RISK ────────────────────────────────────────────────────────────────
 // The card shows one band per DAY, not a slider-following hour: a clock time would
-// imply a precision the model (a prior-3h onshore push) doesn't have. A day is
-// rated by its WORST 3 h window — the max across the day of the per-hour band.
-// Each hourly value is already a 3 h trailing mean, so a single gust can't spike it
-// (it takes ~3 h of sustained onshore to move); taking the day's maximum then
-// answers "do conditions favour arrival at any point today?" while the smoothing
-// keeps a fluke from turning the whole day red. The per-hour model and every
-// calibrated constant are UNCHANGED; this only aggregates their output to a day.
+// imply a precision the model (the past day's onshore push) doesn't have. A day is
+// rated by its WORST reading: the max across the day of the per-hour band, each hour
+// being the mean onshore over the past BBF_WINDOW_H hours, so a single gust can't
+// spike it. Taking the day's maximum answers "do conditions favour arrival at any
+// point today?". The thresholds were set on exactly this quantity (the day's worst
+// 24 h reading), so each colour holds about a quarter of past sighting-days. The
+// per-hour model is unchanged; this only aggregates its output to a day.
 // Returns the winning band plus {date}; { noReading:true } when the day exists in
 // the matrix but has no wind (past the forecast horizon); null when absent.
 function bbfDayBand(dateStr){
@@ -13309,7 +13340,7 @@ function bbfDayBand(dateStr){
   for (const r of _matrix){
     if (String(r.dateTime).substring(0, 10) !== dateStr) continue;
     anyRow = true;
-    const band = bbfScore(bbfLast3hWind(r.dateTime), month);
+    const band = bbfScore(bbfWindowWind(r.dateTime), month);
     if (!band) continue;
     const bi = BBF_BANDS.findIndex(x => x.key === band.key);
     if (!best || bi > best.bi) best = { bi, band };
@@ -13457,7 +13488,7 @@ function renderBluebottleForecast(h){
   for (const r of _matrix){
     const ts = tsOf(r.dateTime);
     if (!Number.isFinite(ts) || ts < startMs || ts >= endMs) continue;
-    const band = bbfScore(bbfLast3hWind(r.dateTime), bbfLocalMonth(String(r.dateTime)));  // combined likelihood = wind × season multiplier (no hard cap)
+    const band = bbfScore(bbfWindowWind(r.dateTime), bbfLocalMonth(String(r.dateTime)));  // combined likelihood = wind × season multiplier (no hard cap)
     if (!band) continue;
     const b = Math.floor(ts / BIN) * BIN;
     const cur = bins.get(b);
@@ -23109,9 +23140,9 @@ const METRIC_INFO = {
   },
   bluebottles: {
     title: 'Bluebottles Risk',
-    // Copy rates each DAY, never a clock time: the model is calibrated on a prior-3h
-    // onshore push and can't resolve to the hour, so a per-day colour is the honest
-    // grain. Each day = its worst sustained onshore period. See bbfDayBand().
+    // Copy rates each DAY, never a clock time: the model reads the past 24 h of
+    // onshore wind and can't resolve to the hour, so a per-day colour is the honest
+    // grain. Each day = its worst reading. See bbfDayBand().
     // "700-plus" is also deliberate: the cleaned set is 705 records across the
     // full span, but only 556 of those (443 stranding-days) fall in the 2021-26
     // modelled window, so a precise figure here would need a qualifier to be
