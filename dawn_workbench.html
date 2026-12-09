@@ -35,7 +35,7 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 </head>
 <body>
 <h1>Pink Dawn Workbench</h1>
-<div class="sub">Manly · Open-Meteo cloud layers · forecast v3, with v4 and v5 on test · satellite v6 on past mornings · not production</div>
+<div class="sub">Manly · Open-Meteo cloud layers · forecast v3, with v4, v5 and v6 on test · v6 also from the satellite on past mornings · not production</div>
 <div id="out">Loading…</div>
 <div class="card">
   <div class="row"><span>Observed colour comes from the Manly Beach cam, measured each morning</span><button id="csv">Export CSV</button></div>
@@ -149,7 +149,18 @@ function score(loc,ray,i){
   const rayMid=ok5?need.slice(2).reduce((a,v)=>a+v/100,0)/(need.length-2):null;
   let s5=ok5?Math.max(c,east)*(1-lo)*(1-rayMid):null;
   if(ok5&&rain>CFG.rainCut) s5*=CFG.rainPen;
-  return {s:Math.round(s*100),screen,gap,local,lo,mid,hi,c,farLow,rh,rain,s2:Math.round(s2*100),screen2,gap2,meanLow,s3:Math.round(s3*100),rh700,f4,s4:f4==null?null:Math.round(s3*f4*100),east,rayMid,s5:s5==null?null:Math.round(s5*100)};
+  // v6 on the forecast cloud (owner, 10 Dec 2026: "Show v6 for tomorrow's forecast too"): the satellite v6 formula fed
+  // the model's cloud. Cover is the largest of overhead, 100 km and 200 km out along the sunrise line; thick, the cloud
+  // that blocks the light, is LOW or MID cover 200-400 km out (the model has no cloud type, so its high cloud stands in
+  // for thin cirrus). No rain term, as in satellite v6. On the 17 rated mornings to 9 Dec it ranked the ratings +0.46
+  // (v5 +0.50, satellite v6 +0.77). null (grey) if any ray value is missing.
+  const cv=(a,b)=>1-(1-a/100)*(1-b/100);
+  const r6=[ray[0],ray[1]].flatMap(p=>[rv(p,'cloud_cover_mid'),rv(p,'cloud_cover_high')]).concat(ray.slice(1).flatMap(p=>[rv(p,'cloud_cover_low'),rv(p,'cloud_cover_mid')]));
+  const ok6=r6.every(v=>v!=null);
+  const c100=ok6?cv(r6[0],r6[1]):null, c200=ok6?cv(r6[2],r6[3]):null;
+  const thick=ok6?ray.slice(1).reduce((a,p)=>a+cv(rv(p,'cloud_cover_low'),rv(p,'cloud_cover_mid')),0)/(ray.length-1):null;
+  const s6=ok6?Math.max(c,c100,c200)*(1-lo)*(1-thick):null;
+  return {s:Math.round(s*100),screen,gap,local,lo,mid,hi,c,farLow,rh,rain,s2:Math.round(s2*100),screen2,gap2,meanLow,s3:Math.round(s3*100),rh700,f4,s4:f4==null?null:Math.round(s3*f4*100),east,rayMid,s5:s5==null?null:Math.round(s5*100),c100,c200,thick,s6:s6==null?null:Math.round(s6*100)};
 }
 
 // Model spread (owner, 28 Nov 2026): the same score from four weather models. A wide band means
@@ -192,7 +203,7 @@ async function run(){
     // a low score under a clear low sky is still a faint band at the horizon (all 5 clear mornings by 8 Dec were rated 1)
     const labelAt=(v,lo)=>v>=CFG.likely?['Likely','L']:v>=CFG.possible?['Possible','P']:lo<0.3?['Faint glow','F']:['Unlikely','U'];
     const label=v=>labelAt(v,r.lo);
-    const lab3=label(r.s3), lab4=r.s4==null?null:label(r.s4), lab5=r.s5==null?null:label(r.s5);   // v3 is the headline (owner, 8 Dec 2026); v1/v2 only in the CSV
+    const lab3=label(r.s3), lab4=r.s4==null?null:label(r.s4), lab5=r.s5==null?null:label(r.s5), lab6f=r.s6==null?null:label(r.s6);   // v3 is the headline (owner, 8 Dec 2026); v1/v2 only in the CSV
     // Airport layers only exist for mornings already gone, and the source keeps about 7 days.
     const inWindow=t<today && today-t<7*864e5;
     const mx=inWindow&&metar?metarNear(metar,t):null;
@@ -213,6 +224,11 @@ async function run(){
       :'<span>forecast v5</span><div class="bar"><i style="width:'+r.s5+'%"></i></div><b>'+r.s5+'</b>';
     const v5Det=r.s5==null?'<div class="det na">v5: cloud along the sunrise line not available</div>'
       :'<div class="det">v5: mid/high cover, larger of over Manly '+Math.round(r.c*100)+'% and 100 km out '+Math.round(r.east*100)+'%, × clear low '+Math.round((1-r.lo)*100)+'% × (1 − mid cloud 200-400 km out '+Math.round(r.rayMid*100)+'%)'+(r.rain>CFG.rainCut?' × rain 0.3':'')+' = '+r.s5+'</div>';
+    // v6 on the forecast cloud (on test since 10 Dec 2026): every day, like v5. Grey when the ray cloud is missing.
+    const v6Bar=r.s6==null?'<span>forecast v6</span><div class="bar na"></div><b class="na">–</b>'
+      :'<span>forecast v6</span><div class="bar"><i style="width:'+r.s6+'%"></i></div><b>'+r.s6+'</b>';
+    const v6Det=r.s6==null?'<div class="det na">v6 on the forecast cloud: cloud along the sunrise line not available</div>'
+      :'<div class="det">v6 on the forecast cloud: mid/high cover, largest of over Manly '+Math.round(r.c*100)+'%, 100 km out '+Math.round(r.c100*100)+'% and 200 km out '+Math.round(r.c200*100)+'%, × clear low '+Math.round((1-r.lo)*100)+'% × (1 − low or mid cloud 200-400 km out '+Math.round(r.thick*100)+'%) = '+r.s6+'</div>';
     // v6, the satellite formula (on test since 9 Dec 2026): Himawari cloud at dawn, logged each morning by the daily
     // check (himawari.py) and published in obs.json. Observed cloud, so past mornings only; grey when not logged.
     const sat=isPast&&o&&o.sat&&o.sat.sat_v6!==''&&o.sat.sat_v6!=null?o.sat:null;
@@ -224,7 +240,7 @@ async function run(){
         +(hasPre?'<span>v6 −50 min</span><div class="bar"><i style="width:'+sat.pre_v6+'%"></i></div><b title="Himawari scan at '+syd(sat.pre_scan_utc)+', about 40 min before the colour">'+sat.pre_v6+'</b>'
           :'<span>v6 −50 min</span><div class="bar na"></div><b class="na">–</b>');
     const satDet=!isPast?'':!sat?'<div class="det na">v6: satellite cloud not logged for this morning</div>'
-      :'<div class="det">v6, satellite at '+syd(sat.scan_utc)+': mid/high cover, largest of over Manly '+sat.over_cover+'%, 0-100 km out '+sat.e100_cover+'% and 100-200 km out '+sat.e200_cover+'%, × clear low '+(100-sat.over_low)+'% × (1 − thick cloud 100-400 km out '+sat.thick+'%) = '+sat.sat_v6
+      :'<div class="det">v6 on the satellite cloud at '+syd(sat.scan_utc)+': mid/high cover, largest of over Manly '+sat.over_cover+'%, 0-100 km out '+sat.e100_cover+'% and 100-200 km out '+sat.e200_cover+'%, × clear low '+(100-sat.over_low)+'% × (1 − thick cloud 100-400 km out '+sat.thick+'%) = '+sat.sat_v6
         +(hasPre?' · scan 50 min earlier ('+syd(sat.pre_scan_utc)+'): '+sat.pre_v6+' '+labelAt(sat.pre_v6,sat.pre_over_low/100)[0]:'')+'</div>';
     const pm=x=>Math.round(x.v)+' at −'+Math.abs(x.m)+' min';
     const fam=fp?'<div class="det">observed peak '+o.colour_peak+' at −'+Math.abs(o.colour_peak_min)+' min · blue '+pm(fp.blue)+' · pink '+pm(fp.pink)+' · orange '+pm(fp.orange)+'</div>':'';
@@ -237,12 +253,13 @@ async function run(){
     const modelDet=ms.length>1?'<div class="det">models: '+ms.map(x=>'<span style="color:'+x.col+'">●</span> '+x.name+' '+x.v).join(' · ')+' · spread '+spread+'</div>'
       :'<div class="det na">model spread not available</div>';
     ROWS.push({date:d,...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread,sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:''});
-    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6: satellite cloud at dawn, past mornings only; on test since 9 Dec">v6 '+lab6[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
+    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
+      :lab6f?' <span class="badge v2 '+lab6f[1]+'" title="v6 on the forecast cloud; on test since 10 Dec">v6 '+lab6f[0]+' '+r.s6+'</span>':'')+'</span></div>'
       +strip
-      +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+modelBar+satBars+obsBar+'</div>'
+      +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+v6Bar+modelBar+satBars+obsBar+'</div>'
       +fam+modelDet
       +'<div class="det">v3: mid/high cover '+Math.round(r.c*100)+'% × clear low '+Math.round((1-r.lo)*100)+'%'+(r.rain>CFG.rainCut?' × rain 0.3':'')+' = '+r.s3+'</div>'
-      +(r.s4==null?'':'<div class="det">v4: v3 '+r.s3+' × humidity at 3 km '+Math.round(r.rh700)+'% (factor '+r.f4.toFixed(2)+', full at 80%) = '+r.s4+'</div>')+v5Det+satDet
+      +(r.s4==null?'':'<div class="det">v4: v3 '+r.s3+' × humidity at 3 km '+Math.round(r.rh700)+'% (factor '+r.f4.toFixed(2)+', full at 80%) = '+r.s4+'</div>')+v5Det+v6Det+satDet
       +'<div class="det">cloud over Manly: low '+Math.round(r.lo*100)+'% · mid '+Math.round(r.mid*100)+'% · high '+Math.round(r.hi*100)+'% · RH '+r.rh+'% · rain '+r.rain+'mm</div>'
       +airport
       +'</div>';
@@ -250,8 +267,8 @@ async function run(){
   document.getElementById('out').innerHTML=html;
 }
 document.getElementById('csv').onclick=()=>{
-  const h='date,score,screen,gap,local,low,mid,high,far_low,rh,rain,observed,metar_time,metar_cloud,score_v2,screen_v2,gap_v2,mean_low,model_spread,models,score_v3,score_v4,rh700,score_v5,east_cover,ray_mid,sat_v6,pre_v6';
-  const body=ROWS.map(r=>[r.date,r.s,r.screen.toFixed(3),r.gap.toFixed(3),r.local.toFixed(3),r.lo,r.mid,r.hi,r.farLow,r.rh,r.rain,r.obs,r.metar_time,r.metar_cloud,r.s2,r.screen2.toFixed(3),r.gap2.toFixed(3),Math.round(r.meanLow*100),r.spread==null?'':r.spread,(r.models||[]).map(x=>x.name+' '+x.v).join(' '),r.s3,r.s4==null?'':r.s4,r.rh700==null?'':r.rh700,r.s5==null?'':r.s5,r.east==null?'':Math.round(r.east*100),r.rayMid==null?'':Math.round(r.rayMid*100),r.sat_v6,r.pre_v6].join(',')).join('\n');
+  const h='date,score,screen,gap,local,low,mid,high,far_low,rh,rain,observed,metar_time,metar_cloud,score_v2,screen_v2,gap_v2,mean_low,model_spread,models,score_v3,score_v4,rh700,score_v5,east_cover,ray_mid,sat_v6,pre_v6,score_v6';
+  const body=ROWS.map(r=>[r.date,r.s,r.screen.toFixed(3),r.gap.toFixed(3),r.local.toFixed(3),r.lo,r.mid,r.hi,r.farLow,r.rh,r.rain,r.obs,r.metar_time,r.metar_cloud,r.s2,r.screen2.toFixed(3),r.gap2.toFixed(3),Math.round(r.meanLow*100),r.spread==null?'':r.spread,(r.models||[]).map(x=>x.name+' '+x.v).join(' '),r.s3,r.s4==null?'':r.s4,r.rh700==null?'':r.rh700,r.s5==null?'':r.s5,r.east==null?'':Math.round(r.east*100),r.rayMid==null?'':Math.round(r.rayMid*100),r.sat_v6,r.pre_v6,r.s6==null?'':r.s6].join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h+'\n'+body],{type:'text/csv'}));a.download='pinkdawn_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
 };
 run().catch(e=>document.getElementById('out').textContent='Error: '+e.message);
