@@ -119,6 +119,8 @@ function stripCss(strip,from=-30,to=0){
 // Card order (owner, 10 Dec 2026): the next 3 days' forecast on top, nearest first; then the past, newest first.
 // The cards are built oldest first, so next is already nearest first and past is reversed. The CSV keeps date order.
 const NEXT_SHOWN=3;
+// "Fri 2026-12-11": the weekday in Sydney, read at midday so no time zone can shift the day.
+const withDay=d=>new Date(d+'T12:00:00+10:00').toLocaleDateString('en-AU',{weekday:'short',timeZone:'Australia/Sydney'})+' '+d;
 function orderCards(next,past){
   return (next.length?'<div class="sect">Next '+Math.min(next.length,NEXT_SHOWN)+' days</div>'+next.slice(0,NEXT_SHOWN).join(''):'')
     +(past.length?'<div class="sect">Past days, newest first</div>'+past.slice().reverse().join(''):'');
@@ -267,7 +269,7 @@ async function run(){
     const modelDet=ms.length>1?'<div class="det">models: '+ms.map(x=>'<span style="color:'+x.col+'">●</span> '+x.name+' '+x.v).join(' · ')+' · spread '+spread+'</div>'
       :'<div class="det na">model spread not available</div>';
     ROWS.push({date:d,...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread,sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:''});
-    (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
+    (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
       :lab6f?' <span class="badge v2 '+lab6f[1]+'" title="v6 on the forecast cloud; on test since 10 Dec">v6 '+lab6f[0]+' '+r.s6+'</span>':'')+'</span></div>'
       +strip
       +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+v6Bar+modelBar+satBars+obsBar+'</div>'
@@ -383,7 +385,7 @@ async function runDusk(){
     const airport=!inWindow?(t<today?'<div class="det na">Sydney Airport: older than its 7-day archive</div>':''):mx?'<div class="det">Sydney Airport '+mx.time+': '+metarText(mx)+'</div>'
       :'<div class="det na">Sydney Airport: '+(metar?'no report near sunset':'not available')+'</div>';
     DUSK_ROWS.push({date:d,sunset:ss.slice(11),...r,soft:hasSoft?o.soft_pink_peak:'',softMin:hasSoft?o.soft_pink_min:'',sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:''});
-    (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+d+' · sunset '+ss.slice(11)+'</span><span>'
+    (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunset '+ss.slice(11)+'</span><span>'
       +(lab6?'<span class="badge '+lab6[1]+'" title="forecast v6: cover over Manly or out to sea, x clear low, x (1 - cloud inland); on test since 10 Dec">v6 '+lab6[0]+' '+r.s6+'</span> ':'')
       +'<span class="badge v2 '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky, as at dawn; on test since 10 Dec">v3 '+lab3[0]+' '+r.s3+'</span>'
       +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
