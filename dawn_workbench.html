@@ -34,6 +34,7 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 .modes{display:flex;gap:6px;margin:0 0 12px}.modes button{background:transparent;color:var(--deep);border:1.5px solid var(--ocean);border-radius:20px;padding:5px 16px}.modes button.on{background:var(--ocean);color:#fff}
 .strip.dusk{position:relative}.strip.dusk .mark{position:absolute;left:37.5%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(6,78,110,.3)}
 .dusk-ax{position:relative}.dusk-ax .ss{position:absolute;left:37.5%;transform:translateX(-50%)}.k.s::before{border-color:#e0609a}
+.sect{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--deep);margin:14px 2px 6px}
 </style>
 </head>
 <body>
@@ -114,6 +115,13 @@ function stripCss(strip,from=-30,to=0){
   const st=String(strip).split(';').map(p=>p.split(':')).filter(p=>p.length===2).map(([m,c])=>[+m,c]).sort((a,b)=>a[0]-b[0]);
   if(!st.length)return '#ccd';
   return 'linear-gradient(90deg,'+st.map(([m,c])=>c+' '+((m-from)/(to-from)*100).toFixed(1)+'%').join(',')+')';
+}
+// Card order (owner, 10 Dec 2026): the next 3 days' forecast on top, nearest first; then the past, newest first.
+// The cards are built oldest first, so next is already nearest first and past is reversed. The CSV keeps date order.
+const NEXT_SHOWN=3;
+function orderCards(next,past){
+  return (next.length?'<div class="sect">Next '+Math.min(next.length,NEXT_SHOWN)+' days</div>'+next.slice(0,NEXT_SHOWN).join(''):'')
+    +(past.length?'<div class="sect">Past days, newest first</div>'+past.slice().reverse().join(''):'');
 }
 function store(k,v){try{if(v===undefined)return JSON.parse(localStorage.getItem(k)||'{}');localStorage.setItem(k,JSON.stringify(v))}catch(e){return {}}}
 
@@ -199,7 +207,7 @@ async function run(){
   const [res,metar,obsAll,mres]=await Promise.all([fetch(url).then(r=>r.json()),loadMetar(),loadObs(),loadModels(pts)]);
   const loc=res[0].hourly, ray=res.slice(1), days=res[0].daily;
   let html='<div class="det" style="margin-bottom:8px">Sunrise azimuth today '+az.toFixed(1)+'° · ray points '+RAY_KM.join('/')+' km</div>';
-  ROWS=[];
+  ROWS=[]; const NEXT=[], PAST=[];
   days.time.forEach((d,k)=>{
     const sr=days.sunrise[k];                     // e.g. 2026-11-28T05:40
     const t=new Date(sr); t.setMinutes(t.getMinutes()-20);  // peak colour ~20 min before sunrise
@@ -259,7 +267,7 @@ async function run(){
     const modelDet=ms.length>1?'<div class="det">models: '+ms.map(x=>'<span style="color:'+x.col+'">●</span> '+x.name+' '+x.v).join(' · ')+' · spread '+spread+'</div>'
       :'<div class="det na">model spread not available</div>';
     ROWS.push({date:d,...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread,sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:''});
-    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
+    (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+d+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
       :lab6f?' <span class="badge v2 '+lab6f[1]+'" title="v6 on the forecast cloud; on test since 10 Dec">v6 '+lab6f[0]+' '+r.s6+'</span>':'')+'</span></div>'
       +strip
       +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+v6Bar+modelBar+satBars+obsBar+'</div>'
@@ -268,9 +276,9 @@ async function run(){
       +(r.s4==null?'':'<div class="det">v4: v3 '+r.s3+' × humidity at 3 km '+Math.round(r.rh700)+'% (factor '+r.f4.toFixed(2)+', full at 80%) = '+r.s4+'</div>')+v5Det+v6Det+satDet
       +'<div class="det">cloud over Manly: low '+Math.round(r.lo*100)+'% · mid '+Math.round(r.mid*100)+'% · high '+Math.round(r.hi*100)+'% · RH '+r.rh+'% · rain '+r.rain+'mm</div>'
       +airport
-      +'</div>';
+      +'</div>');
   });
-  document.getElementById('out').innerHTML=html;
+  document.getElementById('out').innerHTML=html+orderCards(NEXT,PAST);
 }
 document.getElementById('csv').onclick=()=>{
   if(MODE==='dusk')return duskCsv();
@@ -335,7 +343,7 @@ async function runDusk(){
   if(!Array.isArray(res))throw new Error('Open-Meteo: '+JSON.stringify(res).slice(0,120));
   const loc=res[0].hourly, days=res[0].daily;
   let html='<div class="det" style="margin-bottom:8px">Sunset azimuth today '+azS.toFixed(1)+'° · cover over Manly and 100/200 km out to sea along the sunrise line ('+azR.toFixed(1)+'°) · blocking cloud 200-400 km inland along the sunset line</div>';
-  DUSK_ROWS=[];
+  DUSK_ROWS=[]; const NEXT=[], PAST=[];
   days.time.forEach((d,k)=>{
     const ss=days.sunset[k];                       // e.g. 2026-12-10T19:58
     const [h,m]=ss.slice(11).split(':').map(Number);
@@ -375,7 +383,7 @@ async function runDusk(){
     const airport=!inWindow?(t<today?'<div class="det na">Sydney Airport: older than its 7-day archive</div>':''):mx?'<div class="det">Sydney Airport '+mx.time+': '+metarText(mx)+'</div>'
       :'<div class="det na">Sydney Airport: '+(metar?'no report near sunset':'not available')+'</div>';
     DUSK_ROWS.push({date:d,sunset:ss.slice(11),...r,soft:hasSoft?o.soft_pink_peak:'',softMin:hasSoft?o.soft_pink_min:'',sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:''});
-    html+='<div class="card"><div class="row"><span class="date">'+d+' · sunset '+ss.slice(11)+'</span><span>'
+    (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+d+' · sunset '+ss.slice(11)+'</span><span>'
       +(lab6?'<span class="badge '+lab6[1]+'" title="forecast v6: cover over Manly or out to sea, x clear low, x (1 - cloud inland); on test since 10 Dec">v6 '+lab6[0]+' '+r.s6+'</span> ':'')
       +'<span class="badge v2 '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky, as at dawn; on test since 10 Dec">v3 '+lab3[0]+' '+r.s3+'</span>'
       +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
@@ -384,9 +392,9 @@ async function runDusk(){
       +obsDet+v6Det+v3Det+satDet
       +'<div class="det">cloud over Manly at '+key.slice(11)+': low '+pct(r.lo)+'% · mid '+pct(r.mid)+'% · high '+pct(r.hi)+'% · rain '+r.rain+'mm</div>'
       +airport
-      +'</div>';
+      +'</div>');
   });
-  document.getElementById('duskOut').innerHTML=html;
+  document.getElementById('duskOut').innerHTML=html+orderCards(NEXT,PAST);
 }
 function duskCsv(){
   const h='date,sunset,low,mid,high,cover,rain,e100_cover,e200_cover,thick_w,score_v3,score_v6,soft_pink_peak,soft_pink_min,sat_v6,pre_v6,metar_time,metar_cloud';
