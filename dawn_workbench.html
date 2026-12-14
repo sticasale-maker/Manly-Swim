@@ -34,6 +34,7 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 .modes{display:flex;gap:6px;margin:0 0 12px}.modes button{background:transparent;color:var(--deep);border:1.5px solid var(--ocean);border-radius:20px;padding:5px 16px}.modes button.on{background:var(--ocean);color:#fff}
 .strip.dusk{position:relative}.strip.dusk .mark{position:absolute;left:37.5%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(6,78,110,.3)}
 .dusk-ax{position:relative}.dusk-ax .ss{position:absolute;left:37.5%;transform:translateX(-50%)}.k.s::before{border-color:#e0609a}
+.when{font-size:13px;font-weight:700;color:var(--deep);margin:2px 0 8px}.when span{font-weight:400;color:var(--dim)}
 .sect{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--deep);margin:14px 2px 6px}
 </style>
 </head>
@@ -120,6 +121,13 @@ function stripCss(strip,from=-30,to=0){
 // The cards are built oldest first, so next is already nearest first and past is reversed. The CSV keeps date order.
 const NEXT_SHOWN=3;
 // "Fri 2026-12-11": the weekday in Sydney, read at midday so no time zone can shift the day.
+// When to look (owner, 14 Dec 2026). From the camera logs to 14 Dec 2026: the dawn colour peaked 19-31 min before sunrise
+// (the good mornings at -19, -21 and -26); at dusk the colour over the sea peaked from -5 to +16 min, and the western
+// sky (the west-facing wall on the Overview cam) from +11 to +27 min.
+const WIN={dawn:[-30,-15], sea:[-5,15], west:[10,25]};
+const hmAdd=(hm,m)=>{const t=((+hm.slice(0,2)*60+ +hm.slice(3,5)+m)%1440+1440)%1440;return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
+const dawnWhen=sr=>'<div class="when">Colour '+hmAdd(sr,WIN.dawn[0])+'–'+hmAdd(sr,WIN.dawn[1])+' <span>(30 to 15 min before sunrise)</span></div>';
+const duskWhen=ss=>'<div class="when">Over the sea '+hmAdd(ss,WIN.sea[0])+'–'+hmAdd(ss,WIN.sea[1])+' · western sky '+hmAdd(ss,WIN.west[0])+'–'+hmAdd(ss,WIN.west[1])+' <span>(the sky over the town peaks 10 to 25 min after sunset)</span></div>';
 const withDay=d=>new Date(d+'T12:00:00+10:00').toLocaleDateString('en-AU',{weekday:'short',timeZone:'Australia/Sydney'})+' '+d;
 function orderCards(next,past){
   return (next.length?'<div class="sect">Next '+Math.min(next.length,NEXT_SHOWN)+' days</div>'+next.slice(0,NEXT_SHOWN).join(''):'')
@@ -271,6 +279,7 @@ async function run(){
     ROWS.push({date:d,...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread,sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:''});
     (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
       :lab6f?' <span class="badge v2 '+lab6f[1]+'" title="v6 on the forecast cloud; on test since 10 Dec">v6 '+lab6f[0]+' '+r.s6+'</span>':'')+'</span></div>'
+      +dawnWhen(sr.slice(11))
       +strip
       +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+v6Bar+modelBar+satBars+obsBar+'</div>'
       +fam+modelDet
@@ -389,6 +398,7 @@ async function runDusk(){
       +(lab6?'<span class="badge '+lab6[1]+'" title="forecast v6: cover over Manly or out to sea, x clear low, x (1 - cloud inland); on test since 10 Dec">v6 '+lab6[0]+' '+r.s6+'</span> ':'')
       +'<span class="badge v2 '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky, as at dawn; on test since 10 Dec">v3 '+lab3[0]+' '+r.s3+'</span>'
       +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
+      +duskWhen(ss.slice(11))
       +strip
       +'<div class="bars">'+v6Bar+v3Bar+satBars+obsBar+'</div>'
       +obsDet+v6Det+v3Det+satDet
