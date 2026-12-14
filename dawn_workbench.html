@@ -35,7 +35,7 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 .strip.dusk{position:relative}.strip.dusk .mark{position:absolute;left:37.5%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(6,78,110,.3)}
 .dusk-ax{position:relative}.dusk-ax .ss{position:absolute;left:37.5%;transform:translateX(-50%)}.k.s::before{border-color:#e0609a}
 .when{font-size:13px;font-weight:700;color:var(--deep);margin:2px 0 8px}.when span{font-weight:400;color:var(--dim)}
-.bar.wall i{background:linear-gradient(90deg,#f2b8a0,#e0609a)}
+.bar.pink i{background:#e0609a}.bar.wall i{background:linear-gradient(90deg,#f2b8a0,#e0609a)}
 .sect{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--deep);margin:14px 2px 6px}
 </style>
 </head>
@@ -89,6 +89,7 @@ function metarText(x){
 // Observed dawn colour per date, published from the daily check's log. OBS_URL is unset until
 // published by the daily check (pink-dawn-data repo, owner's choice 28 Nov 2026). Grey when absent.
 const OBS_URL='https://app.viz.net.au/pink-dawn-data/obs.json';
+const PINK_FULL=25;   // pink share at which the "pink only" bar is full; 28 Nov 2026 (rated 3) peaked at about 23
 const OBS_TOTAL_FULL=50;   // total colour (blue+pink+orange) at which the observed bar is full; 23 Nov 2026 peaked at 65
 const OBS_FULL=40;   // one colour family's peak at which its observed bar is full (same scale for all three, so they compare); 23 Nov 2026 blue hour ~65, 28 Nov pink ~30
 // Peak of each colour family (blue, pink, orange) over -30 min..sunrise, from the per-frame series.
@@ -240,8 +241,14 @@ async function run(){
     const fp=o?famPeaks(o.series):null;
     // One observed bar (owner, 28 Nov 2026: prefers it to the three components): total colour peak.
     const obsBar=!isPast?'':o&&o.colour_peak!==''&&o.colour_peak!=null
-      ?'<span>observed</span><div class="bar obs"><i style="width:'+Math.min(100,o.colour_peak/OBS_TOTAL_FULL*100)+'%"></i></div><b title="peak at '+Math.abs(o.colour_peak_min)+' min before sunrise">'+o.colour_peak+'</b>'
-      :'<span>observed</span><div class="bar na"></div><b class="na">–</b>';
+      ?'<span>sky colour (any)</span><div class="bar obs"><i style="width:'+Math.min(100,o.colour_peak/OBS_TOTAL_FULL*100)+'%"></i></div><b title="peak at '+Math.abs(o.colour_peak_min)+' min before sunrise">'+o.colour_peak+'</b>'
+      :'<span>sky colour (any)</span><div class="bar na"></div><b class="na">–</b>';
+    // pink only: the highest pink share in any frame (the camera's strict pink, saturation 0.20 and up)
+    const pinkPts=isPast&&o&&o.series?String(o.series).split(';').map(p=>p.split(':').map(Number)).filter(p=>p.length===4&&p.every(v=>!isNaN(v))):[];
+    const pinkTop=pinkPts.length?pinkPts.reduce((a,p)=>p[2]>a[2]?p:a):null;
+    const pinkBar=!isPast?'':pinkTop
+      ?'<span>pink only</span><div class="bar pink"><i style="width:'+Math.min(100,pinkTop[2]/PINK_FULL*100)+'%"></i></div><b title="'+(pinkTop[2]>0?'peak at '+Math.abs(pinkTop[0])+' min before sunrise':'no pink in any frame')+'">'+(Math.round(pinkTop[2]*10)/10)+'</b>'
+      :'<span>pink only</span><div class="bar na"></div><b class="na">–</b>';
     const strip=!isPast?'':o&&o.strip?'<div class="strip" title="Sky colour above the horizon, 30 min before sunrise to sunrise" style="background:'+stripCss(o.strip)+'"></div><div class="det strip-ax"><span>−30 min</span><span>sunrise</span></div>'+seriesSvg(o.series)
       :'<div class="strip na" title="No camera measurement for this morning"></div><div class="det strip-ax na"><span>sky colour not measured</span><span></span></div>';
     // v5: a forecast, so every day. Grey when the cloud along the sunrise line is missing.
@@ -268,7 +275,7 @@ async function run(){
       :'<div class="det">v6 on the satellite cloud at '+syd(sat.scan_utc)+': mid/high cover, largest of over Manly '+sat.over_cover+'%, 0-100 km out '+sat.e100_cover+'% and 100-200 km out '+sat.e200_cover+'%, × clear low '+(100-sat.over_low)+'% × (1 − thick cloud 100-400 km out '+sat.thick+'%) = '+sat.sat_v6
         +(hasPre?' · scan 50 min earlier ('+syd(sat.pre_scan_utc)+'): '+sat.pre_v6+' '+labelAt(sat.pre_v6,sat.pre_over_low/100)[0]:'')+'</div>';
     const pm=x=>Math.round(x.v)+' at −'+Math.abs(x.m)+' min';
-    const fam=fp?'<div class="det">observed peak '+o.colour_peak+' at −'+Math.abs(o.colour_peak_min)+' min · blue '+pm(fp.blue)+' · pink '+pm(fp.pink)+' · orange '+pm(fp.orange)+'</div>':'';
+    const fam=fp?'<div class="det">sky colour (any: blue, pink and orange) peak '+o.colour_peak+' at −'+Math.abs(o.colour_peak_min)+' min · blue '+pm(fp.blue)+' · pink '+pm(fp.pink)+' · orange '+pm(fp.orange)+'</div>':'';
     const ms=mres?MODELS.map(([id,name,col])=>({name,col,v:modelScore(mres,id,key)})).filter(x=>x.v!=null):[];
     const spread=ms.length>1?Math.max(...ms.map(x=>x.v))-Math.min(...ms.map(x=>x.v)):null;
     const modelBar=ms.length>1
@@ -282,7 +289,7 @@ async function run(){
       :lab6f?' <span class="badge v2 '+lab6f[1]+'" title="v6 on the forecast cloud; on test since 10 Dec">v6 '+lab6f[0]+' '+r.s6+'</span>':'')+'</span></div>'
       +dawnWhen(sr.slice(11))
       +strip
-      +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+v6Bar+modelBar+satBars+obsBar+'</div>'
+      +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+v6Bar+modelBar+satBars+obsBar+pinkBar+'</div>'
       +fam+modelDet
       +'<div class="det">v3: mid/high cover '+Math.round(r.c*100)+'% × clear low '+Math.round((1-r.lo)*100)+'%'+(r.rain>CFG.rainCut?' × rain 0.3':'')+' = '+r.s3+'</div>'
       +(r.s4==null?'':'<div class="det">v4: v3 '+r.s3+' × humidity at 3 km '+Math.round(r.rh700)+'% (factor '+r.f4.toFixed(2)+', full at 80%) = '+r.s4+'</div>')+v5Det+v6Det+satDet
