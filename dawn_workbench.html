@@ -44,12 +44,26 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 .dusk-ax{position:relative}.dusk-ax .ss{position:absolute;left:37.5%;transform:translateX(-50%)}.k.s::before{border-color:#e0609a}
 .when{font-size:13px;font-weight:700;color:var(--deep);margin:2px 0 8px}.when span{font-weight:400;color:var(--dim)}
 .bar.pink i{background:#e0609a}.bar.wall i{background:linear-gradient(90deg,#f2b8a0,#e0609a)}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 14px}
+@media(max-width:560px){.hero{grid-template-columns:1fr}}
+.ht{position:relative;border-radius:18px;overflow:hidden;color:#fff;min-height:200px;padding:14px 16px;text-shadow:0 1px 3px rgba(40,10,40,.45)}
+.ht.dawn{background:linear-gradient(180deg,#e84a8c 0%,#f7707a 30%,#ffa050 56%,#ffd666 68%,#5c285c 68%,#1e1a46 100%)}
+.ht.dusk{background:linear-gradient(180deg,#3b2a6b 0%,#b8457f 32%,#ff7d5c 56%,#ffc46b 68%,#4a2a5c 68%,#1e1a46 100%)}
+.ht.none{background:linear-gradient(180deg,#8fa4b0 0%,#b9c8d0 68%,#5f7684 68%,#3f5562 100%);text-shadow:0 1px 2px rgba(0,0,0,.3)}
+.ht::after{content:"";position:absolute;left:50%;top:68%;width:84px;height:42px;margin:-42px 0 0 -42px;border-radius:84px 84px 0 0;background:#fff4c4;box-shadow:0 0 40px 18px rgba(255,236,160,.55)}
+.ht.none::after{background:#e3eaee;box-shadow:none;opacity:.7}
+.ht .k{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;opacity:.95}
+.ht .d{font-family:"Bebas Neue",sans-serif;font-size:34px;line-height:1.05;letter-spacing:1px;margin-top:2px}
+.ht .t{font-size:22px;font-weight:700;margin-top:2px}
+.ht .m{position:absolute;left:16px;right:16px;bottom:12px;font-size:12px;opacity:.95;z-index:1}
+.ht .m b{background:rgba(255,255,255,.22);border-radius:10px;padding:1px 8px;font-weight:700}
 .sect{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--deep);margin:14px 2px 6px}
 </style>
 </head>
 <body>
 <h1>Pink Dawn Workbench</h1>
 <div class="sub" id="sub">Manly · Open-Meteo cloud layers · forecast v3, with v4, v5 and v6 on test · v6 also from the satellite on past mornings · not production</div>
+<div class="hero" id="hero" aria-live="polite"></div>
 <div class="modes" role="tablist" aria-label="Dawn or dusk"><button id="mDawn" class="on" role="tab" aria-selected="true">Dawn</button><button id="mDusk" role="tab" aria-selected="false">Dusk</button></div>
 <div id="out">Loading…</div>
 <div id="duskOut" hidden>Loading…</div>
@@ -292,7 +306,7 @@ async function run(){
       :'<span>models</span><div class="bar na"></div><b class="na">–</b>';
     const modelDet=ms.length>1?'<div class="det">models: '+ms.map(x=>'<span style="color:'+x.col+'">●</span> '+x.name+' '+x.v).join(' · ')+' · spread '+spread+'</div>'
       :'<div class="det na">model spread not available</div>';
-    ROWS.push({date:d,...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread,sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:''});
+    ROWS.push({date:d,sunrise:sr.slice(11),...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread,sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:''});
     (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
       :lab6f?' <span class="badge v2 '+lab6f[1]+'" title="v6 on the forecast cloud; on test since 10 Dec">v6 '+lab6f[0]+' '+r.s6+'</span>':'')+'</span></div>'
       +dawnWhen(sr.slice(11))
@@ -453,7 +467,44 @@ function setMode(m){
 }
 document.getElementById('mDawn').onclick=()=>setMode('dawn');
 document.getElementById('mDusk').onclick=()=>setMode('dusk');
-run().catch(e=>document.getElementById('out').textContent='Error: '+e.message);
+// ---- TOP PANEL (owner, 15 Dec 2026): the next pink dawn and sunset, big, for opening on the phone. Reads ROWS and
+// DUSK_ROWS only (no second scoring). Likely = v3 or v6 >= 55, the rule the email alerts use; else the next Possible
+// (>= 30) as "a chance"; else a grey tile. Only events still ahead count.
+const HERO={dawn:null,dusk:null};
+function heroPick(rows,kind){
+  const now=new Date(), best=r=>Math.max(r.s3==null?0:r.s3,r.s6==null?0:r.s6);
+  const fut=rows.filter(r=>r[kind==='dawn'?'sunrise':'sunset']&&new Date(r.date+'T'+r[kind==='dawn'?'sunrise':'sunset']+':00')>now);
+  const likely=fut.find(r=>best(r)>=CFG.likely), possible=fut.find(r=>best(r)>=CFG.possible);
+  return {row:likely||possible||null, likely:!!likely, score:likely?best(likely):possible?best(possible):null};
+}
+function heroDay(d){
+  const syd=x=>x.toLocaleDateString('en-CA',{timeZone:'Australia/Sydney'});
+  const t=new Date(), tm=new Date(t.getTime()+864e5);
+  const word=d===syd(t)?'Today':d===syd(tm)?'Tomorrow':'';
+  const nice=new Date(d+'T12:00:00+10:00').toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short',timeZone:'Australia/Sydney'});
+  return word?word+' · '+nice:nice;
+}
+function heroTile(kind){
+  const st=HERO[kind], name=kind==='dawn'?'dawn':'sunset';
+  if(st===null)return '<div class="ht none"><div class="k">Next pink '+name+'</div><div class="t">Loading…</div></div>';
+  if(st==='err')return '<div class="ht none"><div class="k">Next pink '+name+'</div><div class="t">Forecast unavailable</div></div>';
+  if(!st.row)return '<div class="ht none"><div class="k">Next pink '+name+'</div><div class="d">None in the next 3 days</div><div class="m">no '+name+' forecast Possible or Likely</div></div>';
+  const r=st.row, lab=st.likely?'Likely':'Possible';
+  const k=(st.likely?'Next pink ':'Next chance of a pink ')+name;
+  if(kind==='dawn'){
+    const sr=r.sunrise;
+    return '<div class="ht dawn"><div class="k">'+k+'</div><div class="d">'+heroDay(r.date)+'</div><div class="t">'+hmAdd(sr,WIN.dawn[0])+'–'+hmAdd(sr,WIN.dawn[1])+'</div>'
+      +'<div class="m"><b>'+lab+' '+st.score+'</b> sunrise '+sr+' · look east over the sea</div></div>';
+  }
+  const ss=r.sunset;
+  return '<div class="ht dusk"><div class="k">'+k+'</div><div class="d">'+heroDay(r.date)+'</div><div class="t">'+hmAdd(ss,WIN.sea[0])+'–'+hmAdd(ss,WIN.sea[1])+'</div>'
+    +'<div class="m"><b>'+lab+' '+st.score+'</b> sunset '+ss+' · over the sea, then the western sky '+hmAdd(ss,WIN.west[0])+'–'+hmAdd(ss,WIN.west[1])+'</div></div>';
+}
+function renderHero(){document.getElementById('hero').innerHTML=heroTile('dawn')+heroTile('dusk')}
+renderHero();
+run().then(()=>{HERO.dawn=heroPick(ROWS,'dawn');renderHero()}).catch(e=>{document.getElementById('out').textContent='Error: '+e.message;HERO.dawn='err';renderHero()});
+duskStarted=true;
+runDusk().then(()=>{HERO.dusk=heroPick(DUSK_ROWS,'dusk');renderHero()}).catch(e=>{document.getElementById('duskOut').textContent='Error: '+e.message;HERO.dusk='err';renderHero()});
 if(location.hash==='#dusk')setMode('dusk');
 </script>
 </body>
