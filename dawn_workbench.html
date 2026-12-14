@@ -35,6 +35,7 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 .strip.dusk{position:relative}.strip.dusk .mark{position:absolute;left:37.5%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(6,78,110,.3)}
 .dusk-ax{position:relative}.dusk-ax .ss{position:absolute;left:37.5%;transform:translateX(-50%)}.k.s::before{border-color:#e0609a}
 .when{font-size:13px;font-weight:700;color:var(--deep);margin:2px 0 8px}.when span{font-weight:400;color:var(--dim)}
+.bar.wall i{background:linear-gradient(90deg,#f2b8a0,#e0609a)}
 .sect{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--deep);margin:14px 2px 6px}
 </style>
 </head>
@@ -307,7 +308,12 @@ document.getElementById('csv').onclick=()=>{
 // check the morning after and published in dusk.json. Grey when absent.
 const DUSK_URL='https://app.viz.net.au/pink-dawn-data/dusk.json';
 const SEA_KM=[100,200], LAND_KM=[100,200,300,400];
-const SOFT_FULL=10;   // soft pink at which the observed bar is full; 4 Dec 2026's pink cloud read 6.4, clear evenings 0.9-2.0
+const SOFT_FULL=10;
+// West wall (STEP 8b2, since 14 Dec 2026): a white wall on the Overview cam that faces west takes the colour of the western
+// sky, so it reads the sunset itself, which the east cam never sees. warm = (R-B)/(R+G+B), 0 = neutral grey; 8-14 Dec 2026:
+// 0.148 pink on the great sunset of 11 Dec, 0.03-0.09 peach on ordinary evenings, about 0.03 under low overcast.
+const WALL_FULL=0.2;
+const wallWord=h=>h>=-25&&h<20?'pink':h>=20&&h<50?'peach':'grey-blue';   // soft pink at which the observed bar is full; 4 Dec 2026's pink cloud read 6.4, clear evenings 0.9-2.0
 const DUSK_SUB='Manly · the beach view at sunset: the cam looks east, away from the sun · forecast v6 and v3 on test since 10 Dec, nothing tuned · v6 also from the satellite on past evenings · not production';
 const DUSK_FOOT='Observed colour comes from the Manly Beach cam: each evening is measured the next morning';
 let MODE='dawn', DUSK_ROWS=[], duskStarted=false;
@@ -382,6 +388,13 @@ async function runDusk(){
     const obsBar=!isPast?'':hasSoft
       ?'<span>soft pink</span><div class="bar obs"><i style="width:'+Math.min(100,o.soft_pink_peak/SOFT_FULL*100)+'%"></i></div><b title="peak at '+fromSunset(o.soft_pink_min)+'">'+o.soft_pink_peak+'</b>'
       :'<span>soft pink</span><div class="bar na"></div><b class="na">–</b>';
+    const wall=isPast&&o&&o.wall?o.wall:null;
+    const wallBar=!isPast?'':wall
+      ?'<span>west wall</span><div class="bar wall"><i style="width:'+Math.max(0,Math.min(100,wall.warm/WALL_FULL*100))+'%"></i></div><b title="peak at +'+Math.round(wall.min)+' min, '+wallWord(wall.hue)+'">'+wall.warm.toFixed(2)+'</b>'
+      :'<span>west wall</span><div class="bar na"></div><b class="na">–</b>';
+    const wallDet=!isPast?'':wall
+      ?'<div class="det">west wall (the sunset itself, seen from the west): peak '+wall.warm.toFixed(3)+' at +'+Math.round(wall.min)+' min, '+wallWord(wall.hue)+' (8-14 Dec: great sunset 0.148, ordinary 0.03-0.09)</div>'
+      :'<div class="det na">west wall: '+(waiting?'measured tomorrow morning':'not measured for this evening')+'</div>';
     const obsDet=hasSoft?'<div class="det">observed soft pink peak '+o.soft_pink_peak+' at '+fromSunset(o.soft_pink_min)+': pastel pink on cloud or in the band above the sea (4-9 Dec: pink cloud 6.4, clear evenings 0.9-2.0, overcast 0.2-0.3)</div>':'';
     const v6Det=r.s6==null?'<div class="det na">v6: cloud out to sea or inland not available</div>'
       :'<div class="det">v6: mid/high cover, largest of over Manly '+pct(r.c)+'%, 100 km out to sea '+pct(r.e100)+'% and 200 km out '+pct(r.e200)+'%, × clear low '+pct(1-r.lo)+'% × (1 − low or mid cloud 200-400 km inland '+pct(r.thickW)+'%) = '+r.s6+'</div>';
@@ -400,8 +413,8 @@ async function runDusk(){
       +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
       +duskWhen(ss.slice(11))
       +strip
-      +'<div class="bars">'+v6Bar+v3Bar+satBars+obsBar+'</div>'
-      +obsDet+v6Det+v3Det+satDet
+      +'<div class="bars">'+v6Bar+v3Bar+satBars+obsBar+wallBar+'</div>'
+      +obsDet+wallDet+v6Det+v3Det+satDet
       +'<div class="det">cloud over Manly at '+key.slice(11)+': low '+pct(r.lo)+'% · mid '+pct(r.mid)+'% · high '+pct(r.hi)+'% · rain '+r.rain+'mm</div>'
       +airport
       +'</div>');
