@@ -62,12 +62,18 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 .comfort{background:#fff7ef;border:1px solid #f6c9a8;border-radius:10px;padding:7px 10px;margin:0 0 9px;font-size:12px;line-height:1.5}
 .comfort b{color:var(--deep)}.comfort .cw{font-weight:700;color:#b5476e}
 .ht .m .cf{display:block;margin-top:3px}
+html,body{overscroll-behavior-y:contain}
+#ptr{position:fixed;left:50%;top:0;z-index:50;transform:translate(-50%,-48px);width:40px;height:40px;border-radius:50%;background:#fff;
+box-shadow:0 2px 8px rgba(0,0,0,.2);display:flex;align-items:center;justify-content:center;font-size:20px;color:#e84a8c;transition:transform .2s}
+#ptr.drag{transition:none}#ptr.go span{animation:ptrspin .8s linear infinite}
+@keyframes ptrspin{to{transform:rotate(360deg)}}
 .sect{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--deep);margin:14px 2px 6px}
 </style>
 </head>
 <body>
 <h1>Pink Dawn Workbench</h1>
 <div class="sub" id="sub">Manly · Open-Meteo cloud layers · forecast v3, with v4, v5 and v6 on test · v6 also from the satellite on past mornings · not production</div>
+<div id="ptr" aria-hidden="true"><span>↓</span></div>
 <div class="hero" id="hero" aria-live="polite"></div>
 <div class="modes" role="tablist" aria-label="Dawn or dusk"><button id="mDawn" class="on" role="tab" aria-selected="true">Dawn</button><button id="mDusk" role="tab" aria-selected="false">Dusk</button></div>
 <div id="out">Loading…</div>
@@ -561,6 +567,25 @@ run().then(()=>comfortReady).then(()=>{HERO.dawn=heroPick(ROWS,'dawn');fillComfo
 duskStarted=true;
 runDusk().then(()=>comfortReady).then(()=>{HERO.dusk=heroPick(DUSK_ROWS,'dusk');fillComfort()}).catch(e=>{document.getElementById('duskOut').textContent='Error: '+e.message;HERO.dusk='err';renderHero()});
 if(location.hash==='#dusk')setMode('dusk');
+// ---- PULL DOWN TO REFRESH (owner, 17 Dec 2026). Only from the very top of the page; past 70 px it turns and reloads a fresh
+// copy: '?r=' busts the phone's and the CDN's 10-min copy, the hash (#dusk) is kept.
+(function(){
+  const el=document.getElementById('ptr'), arrow=el.querySelector('span'), MAX=110, GO=70;
+  let y0=null, d=0;
+  addEventListener('touchstart',e=>{if(scrollY<=0&&e.touches.length===1){y0=e.touches[0].clientY;d=0}else y0=null},{passive:true});
+  addEventListener('touchmove',e=>{
+    if(y0==null)return; d=Math.min(MAX,Math.max(0,(e.touches[0].clientY-y0)*0.55));
+    if(d>0&&scrollY<=0){el.classList.add('drag');el.style.transform='translate(-50%,'+(d-48)+'px)';arrow.style.transform='rotate('+(d>=GO?180:d/GO*180)+'deg)'}
+  },{passive:true});
+  addEventListener('touchend',()=>{
+    if(y0==null)return; y0=null; el.classList.remove('drag');
+    if(d>=GO){el.classList.add('go');arrow.textContent='⟳';arrow.style.transform='';el.style.transform='translate(-50%,16px)';
+      location.replace(location.pathname+'?r='+Date.now()+location.hash)}
+    else{el.style.transform='';arrow.style.transform=''}
+    d=0;
+  });
+})();
+
 </script>
 </body>
 </html>
