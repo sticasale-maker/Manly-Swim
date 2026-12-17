@@ -46,17 +46,22 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 .bar.pink i{background:#e0609a}.bar.wall i{background:linear-gradient(90deg,#f2b8a0,#e0609a)}
 .hero{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 14px}
 @media(max-width:560px){.hero{grid-template-columns:1fr}}
-.ht{position:relative;border-radius:18px;overflow:hidden;color:#fff;min-height:200px;padding:14px 16px;text-shadow:0 1px 3px rgba(40,10,40,.45)}
-.ht.dawn{background:linear-gradient(180deg,#e84a8c 0%,#f7707a 30%,#ffa050 56%,#ffd666 68%,#5c285c 68%,#1e1a46 100%)}
-.ht.dusk{background:linear-gradient(180deg,#3b2a6b 0%,#b8457f 32%,#ff7d5c 56%,#ffc46b 68%,#4a2a5c 68%,#1e1a46 100%)}
-.ht.none{background:linear-gradient(180deg,#8fa4b0 0%,#b9c8d0 68%,#5f7684 68%,#3f5562 100%);text-shadow:0 1px 2px rgba(0,0,0,.3)}
-.ht::after{content:"";position:absolute;left:50%;top:68%;width:84px;height:42px;margin:-42px 0 0 -42px;border-radius:84px 84px 0 0;background:#fff4c4;box-shadow:0 0 40px 18px rgba(255,236,160,.55)}
+.ht{position:relative;border-radius:18px;overflow:hidden;color:#fff;min-height:200px;padding:152px 16px 12px;text-shadow:0 1px 3px rgba(40,10,40,.45)}
+.ht.dawn{background:linear-gradient(180deg,#e84a8c 0,#f7707a 42px,#ffa050 96px,#ffd666 140px,#5c285c 140px,#1e1a46 100%)}
+.ht.dusk{background:linear-gradient(180deg,#3b2a6b 0,#b8457f 45px,#ff7d5c 96px,#ffc46b 140px,#4a2a5c 140px,#1e1a46 100%)}
+.ht.none{background:linear-gradient(180deg,#8fa4b0 0,#b9c8d0 140px,#5f7684 140px,#3f5562 100%);text-shadow:0 1px 2px rgba(0,0,0,.3)}
+.ht::after{content:"";position:absolute;left:50%;top:140px;width:84px;height:42px;margin:-42px 0 0 -42px;border-radius:84px 84px 0 0;background:#fff4c4;box-shadow:0 0 40px 18px rgba(255,236,160,.55)}
 .ht.none::after{background:#e3eaee;box-shadow:none;opacity:.7}
+.ht .k,.ht .d,.ht .t{position:absolute;left:16px;right:16px;z-index:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ht .k{top:14px}.ht .d{top:30px}.ht .t{top:68px}
 .ht .k{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;opacity:.95}
 .ht .d{font-family:"Bebas Neue",sans-serif;font-size:34px;line-height:1.05;letter-spacing:1px;margin-top:2px}
 .ht .t{font-size:22px;font-weight:700;margin-top:2px}
-.ht .m{position:absolute;left:16px;right:16px;bottom:12px;font-size:12px;opacity:.95;z-index:1}
+.ht .m{position:relative;font-size:12px;opacity:.95;z-index:1}
 .ht .m b{background:rgba(255,255,255,.22);border-radius:10px;padding:1px 8px;font-weight:700}
+.comfort:empty{display:none}
+.comfort{background:#fff7ef;border:1px solid #f6c9a8;border-radius:10px;padding:7px 10px;margin:0 0 9px;font-size:12px;line-height:1.5}
+.comfort b{color:var(--deep)}.comfort .cw{font-weight:700;color:#b5476e}
+.ht .m .cf{display:block;margin-top:3px}
 .sect{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--deep);margin:14px 2px 6px}
 </style>
 </head>
@@ -310,6 +315,7 @@ async function run(){
     (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
       :lab6f?' <span class="badge v2 '+lab6f[1]+'" title="v6 on the forecast cloud; on test since 10 Dec">v6 '+lab6f[0]+' '+r.s6+'</span>':'')+'</span></div>'
       +dawnWhen(sr.slice(11))
+      +comfortSlot('dawn',d,sr.slice(11),!isPast&&Math.max(r.s3||0,r.s6||0)>=CFG.possible)
       +strip
       +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+v6Bar+modelBar+satBars+obsBar+pinkBar+'</div>'
       +fam+modelDet
@@ -441,6 +447,7 @@ async function runDusk(){
       +'<span class="badge v2 '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky, as at dawn; on test since 10 Dec">v3 '+lab3[0]+' '+r.s3+'</span>'
       +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
       +duskWhen(ss.slice(11))
+      +comfortSlot('dusk',d,ss.slice(11),!isPast&&Math.max(r.s3||0,r.s6||0)>=CFG.possible)
       +strip
       +'<div class="bars">'+v6Bar+v3Bar+satBars+obsBar+wallBar+'</div>'
       +obsDet+wallDet+v6Det+v3Det+satDet
@@ -494,17 +501,65 @@ function heroTile(kind){
   if(kind==='dawn'){
     const sr=r.sunrise;
     return '<div class="ht dawn"><div class="k">'+k+'</div><div class="d">'+heroDay(r.date)+'</div><div class="t">'+hmAdd(sr,WIN.dawn[0])+'–'+hmAdd(sr,WIN.dawn[1])+'</div>'
-      +'<div class="m"><b>'+lab+' '+st.score+'</b> sunrise '+sr+' · look east over the sea</div></div>';
+      +'<div class="m"><b>'+lab+' '+st.score+'</b> sunrise '+sr+' · look east over the sea'+heroComfort('dawn',r.date,sr)+'</div></div>';
   }
   const ss=r.sunset;
   return '<div class="ht dusk"><div class="k">'+k+'</div><div class="d">'+heroDay(r.date)+'</div><div class="t">'+hmAdd(ss,WIN.sea[0])+'–'+hmAdd(ss,WIN.sea[1])+'</div>'
-    +'<div class="m"><b>'+lab+' '+st.score+'</b> sunset '+ss+' · over the sea, then the western sky '+hmAdd(ss,WIN.west[0])+'–'+hmAdd(ss,WIN.west[1])+'</div></div>';
+    +'<div class="m"><b>'+lab+' '+st.score+'</b> sunset '+ss+' · over the sea, then the western sky '+hmAdd(ss,WIN.west[0])+'–'+hmAdd(ss,WIN.west[1])+heroComfort('dusk',r.date,ss)+'</div></div>';
+}
+// ---- COMFORT (owner, 17 Dec 2026): what it will feel like where people watch. Dawn from the beach at Manly; dusk from a
+// west-facing hill, Long Reef headland. Open-Meteo hourly, interpolated to the middle of the colour window. Shown only on
+// forecast cards rated Possible or Likely, and on the top tiles.
+const SPOT={dawn:{name:'At the beach, Manly',lat:LAT,lon:LON},dusk:{name:'On the hill, Long Reef headland',lat:-33.7435,lon:151.3115}};
+let COMFORT=null;   // {dawn:hourly, dusk:hourly} once loaded, 'err' on failure
+async function loadComfort(){
+  const u='https://api.open-meteo.com/v1/forecast?latitude='+SPOT.dawn.lat+','+SPOT.dusk.lat+'&longitude='+SPOT.dawn.lon+','+SPOT.dusk.lon
+    +'&hourly=temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,wind_direction_10m,precipitation_probability'
+    +'&wind_speed_unit=kmh&timezone=Australia%2FSydney&forecast_days=4';
+  try{const r=await fetch(u);if(!r.ok)throw 0;const a=await r.json();if(!Array.isArray(a)||a.length<2)throw 0;COMFORT={dawn:a[0].hourly,dusk:a[1].hourly}}
+  catch(e){COMFORT='err'}
+}
+function comfortAt(kind,d,hm){
+  if(!COMFORT||COMFORT==='err')return null;
+  const h=COMFORT[kind], [H,M]=hm.split(':').map(Number);
+  const key=x=>d+'T'+String(x).padStart(2,'0')+':00', i=h.time.indexOf(key(H)), j=h.time.indexOf(key(H+1));
+  if(i<0)return null;
+  const f=j<0?0:M/60, at=k=>h[k][i]==null?null:(j<0||h[k][j]==null?h[k][i]:h[k][i]+(h[k][j]-h[k][i])*f);
+  return {feels:at('apparent_temperature'),air:at('temperature_2m'),wind:at('wind_speed_10m'),gust:at('wind_gusts_10m'),
+    dir:h.wind_direction_10m[f<0.5||j<0?i:j],rain:at('precipitation_probability')};
+}
+const compass=g=>g==null?'':['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(g/22.5)%16];
+function comfortWords(c){
+  const fw=c.feels<10?'cold':c.feels<15?'chilly':c.feels<19?'cool':c.feels<25?'mild':c.feels<30?'warm':'hot';
+  const ww=c.wind<10?'light wind':c.wind<20?'breezy':c.wind<30?'windy':'very windy';
+  const tips=[];
+  if(c.feels<15||(c.feels<19&&c.wind>=20))tips.push('bring a warm layer');else if(c.feels<19)tips.push('bring a light layer');
+  if(c.rain!=null&&c.rain>=40)tips.push('a rain jacket');
+  return fw+', '+ww+(tips.length?' — '+tips.join(' and '):'');
+}
+// the middle of the colour window: dawn 22 min before sunrise; dusk 10 min after sunset (between "over the sea" and "western sky")
+const comfortTime=(kind,t)=>kind==='dawn'?hmAdd(t,Math.round((WIN.dawn[0]+WIN.dawn[1])/2)):hmAdd(t,10);
+function comfortSlot(kind,d,t,nice){return nice?'<div class="comfort" data-k="'+kind+'" data-d="'+d+'" data-t="'+comfortTime(kind,t)+'"></div>':''}
+function comfortLine(kind,d,hm){
+  const c=comfortAt(kind,d,hm); if(!c||c.feels==null)return '';
+  return '<b>'+SPOT[kind].name+'</b> around '+hm+': feels like <b>'+Math.round(c.feels)+'°</b> (air '+Math.round(c.air)+'°) · '
+    +compass(c.dir)+' wind <b>'+Math.round(c.wind)+' km/h</b>, gusts '+Math.round(c.gust)
+    +(c.rain!=null?' · rain chance '+Math.round(c.rain)+'%':'')+'<br><span class="cw">'+comfortWords(c)+'</span>';
+}
+function fillComfort(){
+  document.querySelectorAll('.comfort').forEach(el=>{el.innerHTML=COMFORT==='err'?'<span class="na">conditions not available</span>':comfortLine(el.dataset.k,el.dataset.d,el.dataset.t)});
+  renderHero();
+}
+function heroComfort(kind,d,t){
+  const hm=comfortTime(kind,t), c=comfortAt(kind,d,hm); if(!c||c.feels==null)return '';
+  return '<span class="cf">'+(kind==='dawn'?'Beach':'Long Reef')+' '+hm+': feels '+Math.round(c.feels)+'° · '+compass(c.dir)+' '+Math.round(c.wind)+' km/h · '+comfortWords(c)+'</span>';
 }
 function renderHero(){document.getElementById('hero').innerHTML=heroTile('dawn')+heroTile('dusk')}
 renderHero();
-run().then(()=>{HERO.dawn=heroPick(ROWS,'dawn');renderHero()}).catch(e=>{document.getElementById('out').textContent='Error: '+e.message;HERO.dawn='err';renderHero()});
+const comfortReady=loadComfort();
+run().then(()=>comfortReady).then(()=>{HERO.dawn=heroPick(ROWS,'dawn');fillComfort()}).catch(e=>{document.getElementById('out').textContent='Error: '+e.message;HERO.dawn='err';renderHero()});
 duskStarted=true;
-runDusk().then(()=>{HERO.dusk=heroPick(DUSK_ROWS,'dusk');renderHero()}).catch(e=>{document.getElementById('duskOut').textContent='Error: '+e.message;HERO.dusk='err';renderHero()});
+runDusk().then(()=>comfortReady).then(()=>{HERO.dusk=heroPick(DUSK_ROWS,'dusk');fillComfort()}).catch(e=>{document.getElementById('duskOut').textContent='Error: '+e.message;HERO.dusk='err';renderHero()});
 if(location.hash==='#dusk')setMode('dusk');
 </script>
 </body>
