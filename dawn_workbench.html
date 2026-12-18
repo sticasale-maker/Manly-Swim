@@ -426,6 +426,11 @@ async function runDusk(){
       :'<span>satellite v6</span><div class="bar"><i style="width:'+sat.sat_v6+'%"></i></div><b title="Himawari scan at '+sydTime(sat.scan_utc)+', after sunset">'+sat.sat_v6+'</b>'
         +(hasPre?'<span>v6 −70 min</span><div class="bar"><i style="width:'+sat.pre_v6+'%"></i></div><b title="Himawari scan at '+sydTime(sat.pre_scan_utc)+', about 70 min before sunset">'+sat.pre_v6+'</b>'
           :'<span>v6 −70 min</span><div class="bar na"></div><b class="na">–</b>');
+    const hasV7=!!sat&&sat.sat_v7!==''&&sat.sat_v7!=null;
+    const lab7s=hasV7?duskLabel(sat.sat_v7,sat.over_low/100):null;
+    const v7Bar=!isPast||!sat?'':hasV7?'<span>sat v7 (test)</span><div class="bar"><i style="width:'+sat.sat_v7+'%"></i></div><b title="v6 on the satellite with the worst inland zone in place of the average; on test since 18 Dec">'+sat.sat_v7+'</b>'
+      :'<span>sat v7 (test)</span><div class="bar na"></div><b class="na">–</b>';
+    const v7Det=!isPast||!hasV7?'':'<div class="det">v7 (test): as satellite v6, but × (1 − the thickest inland zone 100-400 km, '+sat.thick_max+'%) instead of the average '+sat.thick+'%, because one bank anywhere on the light path is enough to cut the late light = '+sat.sat_v7+' '+lab7s[0]+'</div>';
     const obsBar=!isPast?'':hasSoft
       ?'<span>soft pink</span><div class="bar obs"><i style="width:'+Math.min(100,o.soft_pink_peak/SOFT_FULL*100)+'%"></i></div><b title="peak at '+fromSunset(o.soft_pink_min)+'">'+o.soft_pink_peak+'</b>'
       :'<span>soft pink</span><div class="bar na"></div><b class="na">–</b>';
@@ -447,16 +452,16 @@ async function runDusk(){
     const mx=inWindow&&metar?metarNear(metar,t):null;
     const airport=!inWindow?(t<today?'<div class="det na">Sydney Airport: older than its 7-day archive</div>':''):mx?'<div class="det">Sydney Airport '+mx.time+': '+metarText(mx)+'</div>'
       :'<div class="det na">Sydney Airport: '+(metar?'no report near sunset':'not available')+'</div>';
-    DUSK_ROWS.push({date:d,sunset:ss.slice(11),...r,soft:hasSoft?o.soft_pink_peak:'',softMin:hasSoft?o.soft_pink_min:'',sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:''});
+    DUSK_ROWS.push({date:d,sunset:ss.slice(11),...r,soft:hasSoft?o.soft_pink_peak:'',softMin:hasSoft?o.soft_pink_min:'',sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:'',sat_v7:hasV7?sat.sat_v7:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:''});
     (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunset '+ss.slice(11)+'</span><span>'
       +(lab6?'<span class="badge '+lab6[1]+'" title="forecast v6: cover over Manly or out to sea, x clear low, x (1 - cloud inland); on test since 10 Dec">v6 '+lab6[0]+' '+r.s6+'</span> ':'')
       +'<span class="badge v2 '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky, as at dawn; on test since 10 Dec">v3 '+lab3[0]+' '+r.s3+'</span>'
-      +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
+      +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+(lab7s?' <span class="badge v2 '+lab7s[1]+'" title="v7 on the satellite: worst inland zone instead of the average; on test since 18 Dec">v7 sat '+lab7s[0]+' '+sat.sat_v7+'</span>':'')+'</span></div>'
       +duskWhen(ss.slice(11))
       +comfortSlot('dusk',d,ss.slice(11),!isPast&&Math.max(r.s3||0,r.s6||0)>=CFG.possible)
       +strip
-      +'<div class="bars">'+v6Bar+v3Bar+satBars+obsBar+wallBar+'</div>'
-      +obsDet+wallDet+v6Det+v3Det+satDet
+      +'<div class="bars">'+v6Bar+v3Bar+satBars+v7Bar+obsBar+wallBar+'</div>'
+      +obsDet+wallDet+v6Det+v3Det+satDet+v7Det
       +'<div class="det">cloud over Manly at '+key.slice(11)+': low '+pct(r.lo)+'% · mid '+pct(r.mid)+'% · high '+pct(r.hi)+'% · rain '+r.rain+'mm</div>'
       +airport
       +'</div>');
@@ -464,8 +469,8 @@ async function runDusk(){
   document.getElementById('duskOut').innerHTML=html+orderCards(NEXT,PAST);
 }
 function duskCsv(){
-  const h='date,sunset,low,mid,high,cover,rain,e100_cover,e200_cover,thick_w,score_v3,score_v6,soft_pink_peak,soft_pink_min,sat_v6,pre_v6,metar_time,metar_cloud';
-  const body=DUSK_ROWS.map(r=>[r.date,r.sunset,pct(r.lo),pct(r.mid),pct(r.hi),pct(r.c),r.rain,pct(r.e100),pct(r.e200),pct(r.thickW),r.s3,r.s6==null?'':r.s6,r.soft,r.softMin,r.sat_v6,r.pre_v6,r.metar_time,r.metar_cloud].join(',')).join('\n');
+  const h='date,sunset,low,mid,high,cover,rain,e100_cover,e200_cover,thick_w,score_v3,score_v6,soft_pink_peak,soft_pink_min,sat_v6,pre_v6,sat_v7,metar_time,metar_cloud';
+  const body=DUSK_ROWS.map(r=>[r.date,r.sunset,pct(r.lo),pct(r.mid),pct(r.hi),pct(r.c),r.rain,pct(r.e100),pct(r.e200),pct(r.thickW),r.s3,r.s6==null?'':r.s6,r.soft,r.softMin,r.sat_v6,r.pre_v6,r.sat_v7,r.metar_time,r.metar_cloud].join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h+'\n'+body],{type:'text/csv'}));a.download='pinkdusk_'+new Date().toISOString().slice(0,10)+'.csv';a.click();
 }
 const DAWN_SUB=document.getElementById('sub').textContent, DAWN_FOOT=document.getElementById('foot').textContent;
