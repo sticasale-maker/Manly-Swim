@@ -8273,6 +8273,19 @@ const SITE_DEFAULTS = {
   // (no energy, no tide points), as the wall cap already was. Fitted so 14 Sep 10:00
   // (Surgy 37.3, tide + wall 22.5) and 26 Sep 07-08 (Surgy 46-49) keep their bands.
   entryTideMaxPts:      12,  // Entry: most the high tide can add (credits below tideRef untouched)
+  // ── Entry retune from the South Steyne cam log (19 Dec 2026, owner) ──────────────
+  // entry-checks.csv, 26 usable 7am mornings 21 Nov-19 Dec: the cam read knee-thigh
+  // whitewater (doable-low) on 22 of them while the model ran from 2 to 72, and every
+  // 2-band miss was an ENE sea of ~1-1.5 m at 7 s, worst on a low tide (28-29 Nov:
+  // sets break well out on the bank). Backtest on the live scorer: 2-band misses 4 -> 0,
+  // rougher 10 -> 6, Dangerous 16% -> 7% of daylight hours; 21 Nov stays Dangerous and
+  // 22 Nov Caution (the only rough cam days). Cost: 146 of 436 hours move a band, all
+  // down. The owner shipped it knowing the log has no Dangerous cam day yet, so re-check
+  // when one comes. NS-fed hours only: the WW backup keeps its own calibration, and
+  // Surge is untouched (these are not tideGain / tideRef, which Surge shares).
+  entrySeaMult:        0.6,   // Entry sea term (NS wind-wave) x this. 1 = off.
+  entryTideRefShift:   0.3,   // Entry's neutral tide sits this far (m) above tideRef. 0 = off.
+  entryLowTideMult:    2,     // below Entry's neutral tide, the credit x this. 1 = off.
   surgeHighTideMaxPts:  23,  // Surge (bay): most tide + wall reflection can add together
   // Surge soft ceiling: bay demerits above surgeSoftKnee count at surgeSoftSlope. Takes
   // 25 Oct 08-09 to Washy 51-52 (just red). Leaves the point untouched. 1 = off.
@@ -10267,6 +10280,14 @@ function entryChopDemerit(chopCm) {
 // SITE.entrySeaSteepLo. Steepness is H over the deep-water wavelength (2πH / gT²), the
 // same measure chopSlapWeight uses on its own, steeper, band. One helper, so calcScore
 // and the tune=1 mirror cannot state the rule twice.
+// Entry tide on NS-fed hours (19 Dec 2026): the shared tideDir read from a neutral tide
+// entryTideRefShift higher, with the below-neutral credit x entryLowTideMult. Surge and the
+// WW backup call tideDir directly and are unchanged. One helper so the tune=1 mirror agrees.
+function entryTideNS(tideM, terms) {
+  const v = SITE.tideDir(tideM - (SITE.entryTideRefShift ?? 0), terms, 'tideGate');
+  return v < 0 ? v * (SITE.entryLowTideMult ?? 1) : v;
+}
+
 function entrySeaSteepWeight(H, T) {
   const lo    = (SITE.entrySeaSteepLo    != null) ? SITE.entrySeaSteepLo    : 0.007;
   const hi    = (SITE.entrySeaSteepHi    != null) ? SITE.entrySeaSteepHi    : 0.011;
@@ -10690,7 +10711,7 @@ function calcScoreBase(d, modelOverride) {
     const s1Tx = Math.max(0, nsDispLookup(swell1Dir, swell1P));
 
     seaSteepW = entrySeaSteepWeight(windWaveH || 0, wwP);   // gentle sea counts less — see SITE.entrySeaSteepLo
-    ww_d  = nrg(windWaveH || 0, wwP)          * wwTx * ess * seaSteepW;
+    ww_d  = nrg(windWaveH || 0, wwP)          * wwTx * ess * seaSteepW * (useWWInputs ? 1 : (SITE.entrySeaMult ?? 1));
     s1_d  = nrg(swell1H, swell1P)             * s1Tx * ess;
     rif_d = 0; // refraction absorbed into the dispersion table
 
@@ -10784,7 +10805,7 @@ function calcScoreBase(d, modelOverride) {
   // wwTideGain). Every NS-fed hour keeps 'tideGate' and tideGain exactly as before.
   let tide_d = useWWInputs
     ? SITE.tideDir(tideM, { s1_d, s1Dir: swell1Dir, ww_d, wwDir: windWaveDir || windDir }, 'tideGateWW', SITE.wwTideGain)
-    : SITE.tideDir(tideM, { s1_d, s1Dir: swell1Dir, ww_d, wwDir: windWaveDir || windDir }, 'tideGate');
+    : entryTideNS(tideM, { s1_d, s1Dir: swell1Dir, ww_d, wwDir: windWaveDir || windDir });   // 19 Dec 2026 retune: SITE.entryTideRefShift
   // WW-PATH TIDE = the OLD one-sided formula (2026-08-03, per user): clamp off the
   // below-neutral CREDIT so on WW tide can only ADD demerits (tideM ≤ tideRef → 0),
   // exactly like the pre-17-Jul `max(0,…)` behaviour. Above tideRef is identical to
@@ -15877,16 +15898,16 @@ function renderGemComparison(h) {
   // windSeaSens now scales ONLY the SS entry wind-sea (ws_d_g below).
   const blChopImpact_g = (SITE.blChopImpact != null) ? SITE.blChopImpact : 1;
   const wind_d_g = nrg_g(wsBL_g.hs, wsBL_g.tp) * blChopImpact_g * (wsBL_g.survive != null ? wsBL_g.survive : 1);
-  const ww_d_g   = nrg_g(windWaveH || 0, wwP_g) * wwTx_g * ess_g * entrySeaSteepWeight(windWaveH || 0, wwP_g);
+  const ww_d_g   = nrg_g(windWaveH || 0, wwP_g) * wwTx_g * ess_g * entrySeaSteepWeight(windWaveH || 0, wwP_g) * (SITE.entrySeaMult ?? 1);
   const s1_d_g   = s1pow_g * s1Tx_g * ess_g;
   const wsSS_g   = windSeaAt(SITE.fetchMaskSS, windKmh, windDir, windDurHrs_g);
   const ws_d_g   = nrg_g(wsSS_g.hs, wsSS_g.tp) * ess_g * wsSens_g;
   const wEntry_g = Math.max(0, Math.min(1, wwTx_g));
   const windEntry_g = ws_d_g * (1 - wEntry_g) + ww_d_g * wEntry_g;
   const o_g      = windEntry_g + s1_d_g;
-  const tide_d_g = capHighTide(SITE.tideDir(tideM, {
+  const tide_d_g = capHighTide(entryTideNS(tideM, {
     s1_d: s1_d_g, s1Dir: swell1Dir, ww_d: ww_d_g, wwDir: windWaveDir || windDir,
-  }, 'tideGate'), SITE.entryTideMaxPts);
+  }), SITE.entryTideMaxPts);
   // Offshore westerly credit — mirrors calcScore by CALLING the same helper rather
   // than restating the rule, so this mirror cannot drift from it again. Clamped to
   // o_g exactly as calcScore clamps to o (a credit can only flatten energy present).
