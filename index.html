@@ -27320,14 +27320,15 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
 //     figure on the conditions strip. Without it, the air max stands in, labelled as air;
 //   - heavy rain: 20 mm or more forecast for the day.
 // Tomorrow is checked from midday Sydney time; today until 3 pm (owner, 14 Nov 2026: the
-// day's box goes at 15:00, its event is mostly over). Facts only: what is
+// day's box goes at 15:00, its event is mostly over), except hot and cold, which end at
+// 11 am on their day (owner, 19 Dec 2026: they stayed up longer than needed). Facts only: what is
 // forecast and how far from normal. It never says whether to swim.
 // Popup: once per event per device, closed only by its X or by "Never show weather
 // alerts again" (persistSet, so Safari's 7-day localStorage purge cannot undo it). The
 // banner stays either way; it is part of today's forecast, not an alert. No forecast,
 // no banner and no popup: absent data never reads as a normal day.
 (function () {
-  var HOT_COLD_C = 4, RAIN_MM = 20, TODAY_UNTIL_H = 15;
+  var HOT_COLD_C = 4, RAIN_MM = 20, TODAY_UNTIL_H = 15, HOT_COLD_TODAY_UNTIL_H = 11;
   var CACHE_KEY = 'swim_wxalert_fc_v2', CACHE_MAX_MS = 12 * 3600e3;
   var FEELS_FROM_H = 6, FEELS_TO_H = 19;
   // Mean daily max of apparent temperature, 6 am to 7 pm Sydney, ERA5 via Open-Meteo's
@@ -27376,7 +27377,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       var rainTxt = bom ? fc.rainLo[i] + (fc.rainHi[i] > fc.rainLo[i] ? '–' + fc.rainHi[i] : '') + ' mm'
                         : Math.round(rain) + ' mm';
       var month = MONTHS[+d.iso.slice(5, 7) - 1];
-      if (typeof tmax === 'number' && norm != null) {
+      if (typeof tmax === 'number' && norm != null && !(d.when === 'Today' && h >= HOT_COLD_TODAY_UNTIL_H)) {
         var dev = tmax - norm;
         if (Math.abs(dev) >= HOT_COLD_C) {
           out.push({ id: d.iso + '|' + (dev > 0 ? 'hot' : 'cold'), kind: dev > 0 ? 'hot' : 'cold', iso: d.iso, when: d.when,
@@ -27569,7 +27570,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
   var _lastLoad = 0;
   function maybeReload() { if (!document.hidden && Date.now() - _lastLoad > 30 * 60e3) { _lastLoad = Date.now(); load(); } }
   document.addEventListener('visibilitychange', maybeReload);
-  // The 3 pm drop (and the midday add) also happen on an open page: re-read the saved
+  // The 11 am and 3 pm drops (and the midday add) also happen on an open page: re-read the saved
   // forecast every minute and repaint only when the list of events changed.
   function ids(evs) { return evs.map(function (e) { return e.id; }).join(';'); }
   setInterval(function () {
