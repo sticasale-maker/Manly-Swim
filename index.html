@@ -27,6 +27,13 @@ window.metricNameSet=function(){try{var v=localStorage.getItem('swim_metric_name
 window.metricLabel=function(k){if(k==='chop')k='swim';if(k==='water')k='surge';var t=window.SWIM_NAME_SETS[window.metricNameSet()];return (t&&t[k])||window.SWIM_NAME_SETS.std[k]||k;};
 window.applyMetricNames=function(){var els=document.querySelectorAll('[data-mname]');for(var i=0;i<els.length;i++)els[i].textContent=window.metricLabel(els[i].getAttribute('data-mname'));};
 document.addEventListener('DOMContentLoaded',function(){window.applyMetricNames();});</script>
+<!-- CHRISTMAS SEASON (Dec 2026, owner): on from 1 Dec to 6 Jan by the phone's date, off by
+     itself after. ?xmas=YYYY-MM-DD previews a day, ?xmas=on / ?xmas=off force it. Decoration
+     only: it never touches a verdict colour, a band or a reading. -->
+<script>(function(){try{var q=(location.search.match(/[?&]xmas=([^&]*)/)||[])[1]||'';var d=new Date(),p=function(n){return(n<10?'0':'')+n;};
+var today=/^\d{4}-\d{2}-\d{2}$/.test(q)?q:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());var md=today.substring(5);
+var on=q==='off'?false:q==='on'?true:(md>='12-01'||md<='01-06');
+window.XMAS={on:on,today:today,year:+today.substring(0,4)-(md<='01-06'?1:0)};if(on)document.documentElement.classList.add('xmas');}catch(e){window.XMAS={on:false};}})();</script>
 <script>try{var hcV=localStorage.getItem('swim_high_contrast');if(!hcV){var hcM=document.cookie.match(/(?:^|; )swim_high_contrast=([^;]*)/);hcV=hcM&&hcM[1];}if(hcV==='1')document.documentElement.classList.add('hc');}catch(e){}</script>
 <script>/* First open on this device? (10 Nov 2026) Read before anything writes the device id
    or a preference cookie. New = no swim_device_id AND no swim_* cookie at all (the cookie
@@ -3809,6 +3816,55 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
     background: var(--red); box-shadow: 0 0 0 2px #07191f; }
   .tabbar-dot.reply { background: #e8a33d; }
 
+  /* ── CHRISTMAS (Dec 2026, owner) — html.xmas, 1 Dec to 6 Jan only ────────────────────
+     Chrome only, like the 3 Jul palette: the Entry/Surge/Chop bands, the verdict colours
+     and the alert dots are untouched, and no card or control turns red (red is Dangerous
+     here): pine green and gold carry it. Red stays on the lights and the Santa hats. */
+  .xmas-lights { display: none; }
+  html.xmas .xmas-lights { display: block; position: absolute; left: 0; right: 0; top: env(safe-area-inset-top, 0px);
+    height: 30px; z-index: 5; pointer-events: none; overflow: hidden; }
+  html.xmas .xmas-lights::before, html.xmas .xmas-lights::after { content: ''; position: absolute; inset: 0;
+    background-repeat: repeat-x; background-size: 96px 30px; }
+  html.xmas .xmas-lights::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='30'%3E%3Cpath d='M0 3 Q48 19 96 3' fill='none' stroke='%23314a3a' stroke-width='1.4'/%3E%3Cg stroke='%23314a3a' stroke-width='1'%3E%3Cpath d='M14 8.4v3M34 12.6v3M62 12.6v3M82 8.4v3'/%3E%3C/g%3E%3Cellipse cx='14' cy='15' rx='3' ry='4.2' fill='%23e8c35a'/%3E%3Cellipse cx='34' cy='19.2' rx='3' ry='4.2' fill='%233fa35f'/%3E%3Cellipse cx='62' cy='19.2' rx='3' ry='4.2' fill='%23f4efe1'/%3E%3Cellipse cx='82' cy='15' rx='3' ry='4.2' fill='%23d9463e'/%3E%3C/svg%3E"); }
+  /* The glow: every other bulb, crossfading, so the string twinkles without a script. */
+  html.xmas .xmas-lights::after { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='30'%3E%3Cdefs%3E%3CradialGradient id='g'%3E%3Cstop offset='0' stop-color='%23fff6d0' stop-opacity='.95'/%3E%3Cstop offset='1' stop-color='%23fff6d0' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='14' cy='15' r='9' fill='url(%23g)'/%3E%3Ccircle cx='62' cy='19.2' r='9' fill='url(%23g)'/%3E%3C/svg%3E");
+    animation: xmasTwinkle 2.4s ease-in-out infinite alternate; }
+  @keyframes xmasTwinkle { from { opacity: .15; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { html.xmas .xmas-lights::after { animation: none; opacity: .6; } }
+  html.xmas .wrap { position: relative; }
+  html.xmas header { padding-top: calc(env(safe-area-inset-top) + 26px); }
+  html.xmas .tabbar-btn[aria-selected="true"] svg { background: #22593f; color: #f2d37c; }
+  html.xmas .tabbar-btn[aria-selected="true"] { color: #f2d37c; }
+  html.xmas body.tabs-on .tabbar { border-top-color: rgba(232,195,90,0.45); }
+  html.xmas .board-switch button[aria-pressed="true"] { background: #22593f; color: #f6e6b4; box-shadow: inset 0 -2px 0 #e8c35a; }
+
+  /* 12 SWIMS OF CHRISTMAS: one door a day, 25 Dec to 5 Jan. */
+  .xmas12 { display: none; }
+  html.xmas .xmas12:not([hidden]) { display: block; }
+  .xmas12 { margin: 10px 0; padding: 12px 12px 10px; border-radius: var(--radius); background: var(--card); color: var(--text);
+    border: 1px solid rgba(34,89,63,0.35); box-shadow: inset 0 0 0 3px rgba(232,195,90,0.28); }
+  .xmas12-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .xmas12-title { font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 1px; color: #22593f; line-height: 1; }
+  .xmas12-sub { font-size: 11.5px; color: var(--dim); margin: 3px 0 8px; }
+  .xmas12-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+  .xmas12-door { appearance: none; -webkit-appearance: none; border: 1px solid rgba(17,53,65,0.25); border-radius: 8px;
+    background: #22593f; color: #f6e6b4; aspect-ratio: 1 / 1.1; cursor: pointer; padding: 0; position: relative;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; font: inherit;
+    -webkit-tap-highlight-color: transparent; }
+  .xmas12-door b { font-family: 'Bebas Neue', sans-serif; font-size: 20px; line-height: 1; font-weight: 400; }
+  .xmas12-door small { font-size: 9px; opacity: .8; letter-spacing: .3px; }
+  .xmas12-door[disabled] { background: rgba(17,53,65,0.12); color: rgba(17,53,65,0.45); cursor: default; border-style: dashed; }
+  .xmas12-door.today { box-shadow: 0 0 0 2px #e8c35a, 0 0 10px 2px rgba(232,195,90,0.55); }
+  .xmas12-door.opened { background: #f4efe1; color: #22593f; }
+  .xmas12-door.opened b { font-size: 18px; }
+  .xmas12-door.sel { outline: 2px solid #b5891f; outline-offset: 1px; }
+  .xmas12-door:focus-visible { outline: 2px solid var(--ocean); outline-offset: 2px; }
+  .xmas12-gift { margin-top: 9px; padding: 9px 10px; border-radius: 9px; background: rgba(244,239,225,0.75); font-size: 13px; line-height: 1.4; }
+  .xmas12-gift[hidden] { display: none; }
+  .xmas12-gift .l { font-style: italic; color: #22593f; }
+  .xmas12-gift .l strong { font-style: normal; }
+  .xmas12-gift .n { margin-top: 4px; color: var(--text); }
+
   /* The call, carried onto Bay and Community. Reads _bannerFacts; never derives. */
   #tabRibbon { display: none; }
   body.tabs-on[data-tab="bay"] #tabRibbon,
@@ -3987,6 +4043,7 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
 </div>
 
 <div class="wrap">
+  <div class="xmas-lights" aria-hidden="true"></div>
   <header>
     <div style="display:flex; align-items:center; gap:10px;">
      
@@ -4578,6 +4635,17 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
          or 20 mm+ of rain, today or (from midday) tomorrow. Facts only. Filled by the
          weather heads-up module, which also shows the once-per-event popup. -->
     <div class="wx-warn" id="wxWarn" data-tab="today" hidden></div>
+
+    <!-- 12 SWIMS OF CHRISTMAS (Dec 2026, owner): one door a day from 25 Dec to 5 Jan, a bay
+         creature behind each, sung to the carol. Season only (html.xmas). Hidden outright while
+         _bannerFacts.safetyLevel is 'dangerous' (CLAUDE.md section 1: a festive "swim" prompt
+         reads as encouragement). Filled by the 12 Swims module. -->
+    <section class="xmas12" id="xmas12" data-tab="today" aria-labelledby="xmas12Title" hidden>
+      <div class="xmas12-head"><h3 class="xmas12-title" id="xmas12Title">12 Swims of Christmas</h3></div>
+      <p class="xmas12-sub" id="xmas12Sub"></p>
+      <div class="xmas12-grid" id="xmas12Grid" role="group" aria-label="Calendar doors"></div>
+      <div class="xmas12-gift" id="xmas12Gift" aria-live="polite" hidden></div>
+    </section>
 
     <!-- Sea temp + Pollution quality row (directly under slider) -->
     <div class="quality-row-slim" data-tab="today">
@@ -14025,6 +14093,177 @@ function renderSandBoard(h, wx) {
 // Pines sway in strong wind and the paving shimmers on very hot days, both by redrawing
 // strips of the fg layer each frame. Nothing here ever draws on the sea beyond light:
 // no surf, no whitecaps, nobody in the water (the Water view owns the water).
+// ── CHRISTMAS DRESS for the Weather picture (Dec 2026, owner) ─────────────────────────
+// In season (window.XMAS.on) everyone on the promenade wears a Santa hat, a sun hat gets a
+// sprig of holly instead, and the dogs wear antlers. Each painting is dressed ONCE into its
+// own canvas, PAD px taller so a hat can rise above the head, and paintSandScene draws that
+// in its place. Head and dog positions are in the painting's own pixels (all are 420 tall):
+// [centre x, top of head, head width, 'santa' | 'holly']. A painting not listed stays as is
+// (umbrella-calm: the umbrella hides the head; wind-hat: his hand is on his hat).
+var SAND_XMAS_PAD = 46;
+var SAND_XMAS = {
+  'budgie-1': [[74, 1, 50]], 'budgie-2': [[79, 1, 50]], 'cold-hoodie': [[76, 1, 54]], 'cold': [[76, 1, 54]],
+  'couple-cool': [[89, 2, 56], [168, 31, 48]], 'couple-swim': [[192, 1, 56], [90, 18, 58]],
+  'couple-warm': [[180, 1, 58], [86, 26, 71, 'holly']], 'elder-cold': [[113, 1, 56]],
+  'gstring-2': [[81, 1, 56]], 'gstring-3': [[72, 1, 58]], 'gstring-4': [[95, 1, 58]], 'gstring-5': [[61, 1, 85, 'holly']],
+  'hot-2': [[72, 1, 58]], 'hot': [[63, 1, 95, 'holly']], 'jogger': [[71, 1, 56]], 'jumper-dog': [[161, 1, 56]],
+  'jumper': [[78, 1, 54]], 'kid-boogie': [[134, 1, 58]], 'night-walker': [[158, 1, 52]], 'pram': [[202, 1, 56]],
+  'rain-light': [[74, 1, 58]], 'sit-coffee': [[123, 1, 56]], 'swim-f': [[64, 1, 86, 'holly']], 'swim-g': [[61, 1, 85, 'holly']],
+  'swim-m': [[77, 1, 56]], 'swim-rain-f': [[83, 1, 58]], 'swim-rain-m': [[77, 1, 58]], 'tee-f': [[76, 1, 58]],
+  'umbrella-wind': [[182, 50, 52]], 'wind-dog': [[149, 1, 58]]
+};
+var SAND_XMAS_DOGS = { 'jumper-dog': [30, 292, 40], 'night-walker': [34, 286, 40], 'wind-dog': [30, 321, 36] };
+function sandXmasSprite(name, im) {
+  if (!window.XMAS || !XMAS.on || !im || !im.naturalWidth) return null;
+  var heads = SAND_XMAS[name], dog = SAND_XMAS_DOGS[name];
+  if (!heads && !dog) return null;
+  SAND_SCENE.xmas = SAND_SCENE.xmas || {};
+  if (SAND_SCENE.xmas[name]) return SAND_SCENE.xmas[name];
+  var P = SAND_XMAS_PAD, c = document.createElement('canvas');
+  c.width = im.naturalWidth; c.height = im.naturalHeight + P;
+  var g = c.getContext('2d');
+  g.drawImage(im, 0, P);
+  g.lineJoin = g.lineCap = 'round';
+  (heads || []).forEach(function (hd) { (hd[3] === 'holly' ? sandHolly : sandSantaHat)(g, hd[0], hd[1] + P, hd[2]); });
+  if (dog) sandAntlers(g, dog[0], dog[1] + P, dog[2]);
+  return (SAND_SCENE.xmas[name] = { c: c, pad: P });
+}
+// A floppy Santa hat on a head w px wide whose top is at (x, y); the tip falls behind
+// (to the right: the paintings walk left as drawn).
+function sandSantaHat(g, x, y, w) {
+  // Pulled down over the crown (the band sits at the hairline, not on top of the head) and
+  // tipped back a little, in the paintings' muted watercolour reds.
+  y += 0.22 * w;
+  var by = y + 0.30 * w;                                   // fur band centre
+  g.save(); g.translate(x, by); g.rotate(0.10); g.translate(-x, -by);
+  var red = g.createLinearGradient(x - 0.5 * w, 0, x + 0.8 * w, 0);
+  red.addColorStop(0, '#c4473b'); red.addColorStop(0.6, '#a8352c'); red.addColorStop(1, '#842720');
+  g.beginPath();
+  g.moveTo(x - 0.52 * w, by);
+  g.bezierCurveTo(x - 0.50 * w, y - 0.40 * w, x + 0.05 * w, y - 0.66 * w, x + 0.42 * w, y - 0.48 * w);
+  g.quadraticCurveTo(x + 0.72 * w, y - 0.30 * w, x + 0.80 * w, y + 0.10 * w);
+  g.quadraticCurveTo(x + 0.56 * w, y - 0.14 * w, x + 0.38 * w, y - 0.16 * w);
+  g.quadraticCurveTo(x + 0.52 * w, y + 0.02 * w, x + 0.54 * w, by);
+  g.closePath();
+  g.fillStyle = red; g.fill();
+  g.strokeStyle = 'rgba(70,22,20,0.55)'; g.lineWidth = Math.max(1.2, w * 0.03); g.stroke();
+  // a soft fold of shadow down the hat
+  g.strokeStyle = 'rgba(90,15,12,0.35)'; g.lineWidth = w * 0.05;
+  g.beginPath(); g.moveTo(x + 0.10 * w, by - 0.05 * w); g.quadraticCurveTo(x + 0.18 * w, y - 0.30 * w, x + 0.38 * w, y - 0.42 * w); g.stroke();
+  // fur band: a row of soft puffs, so it reads as fur, not a stripe
+  var bw = 0.62 * w, bh = 0.14 * w;
+  g.fillStyle = '#f3efe6'; g.strokeStyle = 'rgba(120,110,95,0.45)'; g.lineWidth = Math.max(1, w * 0.022);
+  g.beginPath();
+  if (g.roundRect) g.roundRect(x - bw, by - bh, 2 * bw, 2 * bh, bh); else g.rect(x - bw, by - bh, 2 * bw, 2 * bh);
+  g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(170,160,145,0.35)'; g.lineWidth = Math.max(1, w * 0.02);
+  for (var i = 0; i < 9; i++) { var fx = x - bw + bh * 0.8 + i * (2 * bw - 1.6 * bh) / 8; g.beginPath(); g.moveTo(fx, by - bh * 0.5); g.lineTo(fx + bh * 0.25, by + bh * 0.55); g.stroke(); }
+  // pompom
+  var px = x + 0.80 * w, py = y + 0.12 * w, pr = 0.14 * w;
+  var pg = g.createRadialGradient(px - pr * 0.3, py - pr * 0.3, pr * 0.1, px, py, pr);
+  pg.addColorStop(0, '#ffffff'); pg.addColorStop(1, '#d9d2c4');
+  g.fillStyle = pg; g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(120,110,95,0.5)'; g.lineWidth = Math.max(1, w * 0.02); g.stroke();
+  g.restore();
+}
+// Holly on the crown of a sun hat w px wide (the brim) whose top is at (x, y).
+function sandHolly(g, x, y, w) {
+  var cx = x + 0.10 * w, cy = y + 0.17 * w, L = 0.20 * w;
+  function leaf(a) {
+    g.save(); g.translate(cx, cy); g.rotate(a);
+    g.beginPath(); g.moveTo(0, 0);
+    g.quadraticCurveTo(L * 0.25, -L * 0.42, L * 0.5, -L * 0.18); g.quadraticCurveTo(L * 0.75, -L * 0.42, L, 0);
+    g.quadraticCurveTo(L * 0.75, L * 0.42, L * 0.5, L * 0.18); g.quadraticCurveTo(L * 0.25, L * 0.42, 0, 0);
+    g.closePath(); g.fillStyle = '#2f6b3a'; g.fill();
+    g.strokeStyle = 'rgba(20,45,25,0.6)'; g.lineWidth = Math.max(1, w * 0.015); g.stroke();
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(L * 0.92, 0); g.strokeStyle = 'rgba(160,200,140,0.5)'; g.stroke();
+    g.restore();
+  }
+  leaf(-Math.PI * 0.92); leaf(-Math.PI * 0.12);
+  [[-0.05, 0.02], [0.06, 0.03], [0.0, -0.07]].forEach(function (b) {
+    g.beginPath(); g.arc(cx + b[0] * w, cy + b[1] * w, 0.045 * w, 0, Math.PI * 2);
+    g.fillStyle = '#c0302b'; g.fill(); g.strokeStyle = 'rgba(80,15,12,0.6)'; g.lineWidth = Math.max(1, w * 0.012); g.stroke();
+  });
+}
+// Reindeer antlers on a dog whose head (w px wide) has its top at (x, y).
+function sandAntlers(g, x, y, w) {
+  g.strokeStyle = '#7a4f2a'; g.lineWidth = Math.max(2, w * 0.09);
+  [-1, 1].forEach(function (sd) {
+    var bx = x + sd * 0.18 * w, by = y + 0.08 * w;
+    g.beginPath(); g.moveTo(bx, by);
+    g.quadraticCurveTo(bx + sd * 0.05 * w, by - 0.45 * w, bx + sd * 0.32 * w, by - 0.70 * w); g.stroke();
+    g.beginPath(); g.moveTo(bx + sd * 0.07 * w, by - 0.30 * w); g.lineTo(bx + sd * 0.30 * w, by - 0.36 * w); g.stroke();
+    g.beginPath(); g.moveTo(bx + sd * 0.17 * w, by - 0.55 * w); g.lineTo(bx + sd * 0.06 * w, by - 0.78 * w); g.stroke();
+  });
+}
+
+// ── 12 SWIMS OF CHRISTMAS (Dec 2026, owner) ────────────────────────────────────────────
+// One door a day from 25 Dec (door 1) to 5 Jan (door 12), each a bay creature sung to the
+// carol. Doors whose day has come can be opened in any order; the opened ones are kept on
+// the phone. Before Christmas it counts the sleeps. Season only, and hidden outright on a
+// Dangerous verdict (CLAUDE.md section 1), read from _bannerFacts, never re-derived.
+var XMAS12 = [
+  ['a blue groper in Cabbage Tree Bay', 'The bay\u2019s show-off. The big blue ones are males; the green-brown ones are females and young fish, and a female can change into a male.'],
+  ['two fiddler rays', 'Look for the banjo shape, patterned like a tile floor, lying on the sand patches between the reef.'],
+  ['three wobbegongs snoozing', 'Under the ledges, lying still most of the day and very well camouflaged. Look, don\u2019t touch.'],
+  ['four giant cuttlefish', 'Watch the colours ripple down the body. They change pattern faster than you can blink.'],
+  ['five golden mado', 'Yellow fish with black stripes, hanging in schools around the rocks.'],
+  ['six old wives a-hovering', 'Black and white bands and tall spiky fins. The spines are venomous, so admire them from a distance.'],
+  ['seven nudibranchs a-crawling', 'Tiny, brilliantly coloured sea slugs on the rocks and the weed. Slow down and look closely.'],
+  ['eight arms a-waving', 'A Sydney octopus. A pile of empty shells at the mouth of a crevice usually means someone is home.'],
+  ['nine leatherjackets a-nibbling', 'Several kinds live in the bay, picking at the weed on their own or in pairs.'],
+  ['ten sweep a-sweeping', 'Silvery-blue fish in loose schools over the reef.'],
+  ['eleven garfish skimming', 'Long, thin and right at the surface. Look along the top of the water, not down.'],
+  ['twelve swimmers chatting', 'The best thing in the bay. Happy new year from Swim Manly.']
+];
+(function () {
+  var card = document.getElementById('xmas12');
+  if (!card || !window.XMAS || !XMAS.on) return;
+  var grid = document.getElementById('xmas12Grid'), sub = document.getElementById('xmas12Sub'), gift = document.getElementById('xmas12Gift');
+  var Y = XMAS.year, KEY = 'swim_xmas12_' + Y;
+  function dayOf(i) { var d = new Date(Y, 11, 25 + i); return d; }   // door i (0-based) opens on this date
+  function iso(d) { var p = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+  var today = XMAS.today, opened = {};
+  try { (localStorage.getItem(KEY) || '').split(',').forEach(function (n) { if (n) opened[n] = 1; }); } catch (e) {}
+  function save() { try { localStorage.setItem(KEY, Object.keys(opened).join(',')); } catch (e) {} }
+  var ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th', '11th', '12th'];
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var sel = null;
+  function show(i) {
+    sel = i; opened[i + 1] = 1; save();
+    gift.innerHTML = '<div class="l">On the ' + ORD[i] + ' swim of Christmas, the bay gave to me: <strong>' + XMAS12[i][0] + '</strong></div><div class="n">' + XMAS12[i][1] + '</div>';
+    gift.hidden = false; paint();
+  }
+  function paint() {
+    var open = 0, todayDoor = -1;
+    grid.innerHTML = '';
+    for (var i = 0; i < 12; i++) {
+      var d = dayOf(i), ds = iso(d), ready = ds <= today;
+      if (ready) open++;
+      if (ds === today) todayDoor = i;
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'xmas12-door' + (ds === today ? ' today' : '') + (opened[i + 1] && ready ? ' opened' : '') + (sel === i ? ' sel' : '');
+      b.innerHTML = '<b>' + (opened[i + 1] && ready ? '\u2605' : (i + 1)) + '</b><small>' + d.getDate() + ' ' + MON[d.getMonth()] + '</small>';
+      b.setAttribute('aria-label', 'Door ' + (i + 1) + ', ' + d.getDate() + ' ' + MON[d.getMonth()] + (ready ? (opened[i + 1] ? ', opened' : ', ready to open') : ', not yet'));
+      if (!ready) b.disabled = true;
+      else b.onclick = (function (n) { return function () { show(n); }; })(i);
+      grid.appendChild(b);
+    }
+    if (!open) {
+      var sleeps = Math.round((new Date(Y, 11, 25) - new Date(today + 'T00:00:00')) / 864e5);
+      sub.textContent = 'One door a day from Christmas to 5 January. ' + (sleeps === 1 ? '1 sleep' : sleeps + ' sleeps') + ' till Christmas.';
+    } else if (todayDoor >= 0 && !opened[todayDoor + 1]) sub.textContent = 'Today\u2019s door is ready. Tap ' + (todayDoor + 1) + ' to open it.';
+    else sub.textContent = open < 12 ? 'A new door every morning until 5 January.' : 'All twelve open. Happy new year.';
+  }
+  function gate() {
+    var f = null;
+    try { f = (typeof _bannerFacts !== 'undefined') ? _bannerFacts : null; } catch (e) {}
+    card.hidden = !!(f && f.safetyLevel === 'dangerous');
+  }
+  paint(); gate();
+  window.addEventListener('bannerfacts', gate);
+})();
+
 var SAND_SCENE = { img: {}, ready: 0, last: null };
 (function () {
   var names = ['promenade', 'promenade-night', 'cloud-fair-1', 'cloud-fair-2', 'cloud-overcast', 'cloud-storm',
@@ -14391,6 +14630,8 @@ function paintSandScene(h, wx, s) {
   placed.forEach(function (p) {
     var im = I[p.n]; if (!ok(im)) return;
     var hgt = p.s[2] * k, ww = im.naturalWidth * hgt / im.naturalHeight, fx = p.s[0] * k, fy = p.s[1] * k;
+    var dressed = sandXmasSprite(p.n, im);               // Christmas: the same painting, hatted (season only)
+    var padH = dressed ? dressed.pad * hgt / im.naturalHeight : 0;
     // Shadows follow the sun: long at dawn and dusk, short at midday, pointing away from the sun;
     // soft round blobs under cloud, a faint pool under the lamps at night.
     if (sun && sun.vis > 0.25) {
@@ -14404,16 +14645,16 @@ function paintSandScene(h, wx, s) {
       g.fillStyle = 'rgba(55,50,45,' + (s.night ? 0.18 : 0.26) + ')';
       g.beginPath(); g.ellipse(fx, fy, ww * 0.32, 5 * k, 0, 0, Math.PI * 2); g.fill();
     }
-    var src = im;
+    var src = dressed ? dressed.c : im;
     if (nightness > 0) {                                 // people take the night's blue too (on their own pixels only)
-      var tc = document.createElement('canvas'); tc.width = Math.ceil(ww); tc.height = Math.ceil(hgt);
-      var tg = tc.getContext('2d'); tg.drawImage(im, 0, 0, ww, hgt);
+      var tc = document.createElement('canvas'); tc.width = Math.ceil(ww); tc.height = Math.ceil(hgt + padH);
+      var tg = tc.getContext('2d'); tg.drawImage(src, 0, 0, ww, hgt + padH);
       tg.globalCompositeOperation = 'source-atop'; tg.fillStyle = 'rgba(14,24,48,' + (0.5 * nightness) + ')';
-      tg.fillRect(0, 0, ww, hgt); src = tc;
+      tg.fillRect(0, 0, ww, hgt + padH); src = tc;
     }
     g.save(); g.translate(fx, fy);
     if (p.left !== (NAT_LEFT[p.n] !== false)) g.scale(-1, 1);
-    g.drawImage(src, -ww / 2, -hgt, ww, hgt);
+    g.drawImage(src, -ww / 2, -hgt - padH, ww, hgt + padH);
     g.restore();
   });
   // Blowing sand when it is strong.
