@@ -664,6 +664,11 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
     display: block;
   }
   .metric-icon-fig { position: relative; display: inline-block; line-height: 0; }
+  /* Christmas set: level colour on the caption pill (the art's water is one colour). */
+  .metric-icon-cap.cap-green  { background: #2e7d32; }
+  .metric-icon-cap.cap-amber  { background: #8f8a12; }
+  .metric-icon-cap.cap-yellow { background: #c8661f; }
+  .metric-icon-cap.cap-red    { background: #b0392f; }
   .metric-icon-cap {
     position: absolute; left: 6px; bottom: 6px;
     padding: 1px 8px; border-radius: 999px;
@@ -7987,7 +7992,11 @@ function _iconThemeSet(v){ try { if (window.persistSet) window.persistSet(ICON_T
 var _ICON_THEMES = ['seadragon', 'cat', 'dog', 'roundel'];
 function _iconThemeOk(v){ return _ICON_THEMES.indexOf(v) >= 0 ? v : ''; }
 function getIconTheme(){ return _iconThemeOk(_iconThemeGet()); }
-function iconDir(){ var t = getIconTheme(); return t ? ('images/' + t + '/') : 'images/'; }
+// Christmas season (owner, 21 Dec 2026): the default human set is swapped for its
+// Christmas repaint (Santa for Entry, the decorated wall for Surge, Rudolph for Chop).
+// A chosen theme (seadragon, cat, dog, roundel) is left alone.
+function _defaultIconDir(){ return (window.XMAS && XMAS.on) ? 'images/xmas-cond/' : 'images/'; }
+function iconDir(){ var t = getIconTheme(); return t ? ('images/' + t + '/') : _defaultIconDir(); }
 function applyIconTheme(v){
   // Roundel artwork is square, not the 156x78 landscape the other themes use —
   // a body class swaps the slot geometry (see .icontheme-roundel in the CSS).
@@ -7996,7 +8005,7 @@ function applyIconTheme(v){
   if (ch) ch.querySelectorAll('.ind-opt').forEach(function (o) {
     o.setAttribute('aria-pressed', (o.getAttribute('data-char') || '') === v ? 'true' : 'false');
   });
-  var dir = v ? ('images/' + v + '/') : 'images/';
+  var dir = v ? ('images/' + v + '/') : _defaultIconDir();
   document.querySelectorAll('img.metric-icon-img').forEach(function (im) {
     var base = (im.getAttribute('src') || '').split('/').pop();
     if (base) im.setAttribute('src', dir + base);
@@ -8026,6 +8035,9 @@ function renderMetricIcon(blockId, cls, cap) {
   if (cap) {
     const c = document.createElement('span');
     c.className = 'metric-icon-cap';
+    // The Christmas set paints every level in the same clear water, so the level's
+    // colour moves onto the caption pill (read from cls, never re-derived).
+    if (window.XMAS && XMAS.on && !getIconTheme()) c.classList.add('cap-' + cls);
     c.textContent = cap;
     fig.appendChild(c);
   }
