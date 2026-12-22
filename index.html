@@ -23275,6 +23275,27 @@ function whyLinkHTML(key) {
   return h ? '<div class="why-row" style="white-space:normal;"><a class="why-link" href="ocean/sea.html?src=card#' + h + '">How it works &rsaquo;</a></div>' : '';
 }
 
+// The Surge sheet's plain line (owner, 22 Dec 2026): the band, what is behind it, and which
+// way the score runs. Reads the shown slot's own water result, never re-derives a band.
+// The source is named only off Steady, like the captions on the card, and the first two
+// tests are the card's own, so the line and the caption cannot name different places.
+function surgeWhyText() {
+  const r = _lastSnapshot && _lastSnapshot.result, w = r && r.water;
+  if (!w || r.noData || !w.label) return '';
+  const p = w.parts, scale = 'A lower score means more surge.';
+  if (!p || w.cam || w.label === 'Steady') return w.label + '. ' + scale;
+  if (w.locus === 'point') return w.label + ', from long swell surging at the point. ' + scale;
+  const src = [
+    ['south swell hitting the wall', p.south], ['waves bouncing off the wall', p.wall],
+    ['swell coming into the bay', p.swell1], ['wind sea coming into the bay', p.windWave],
+    ['the high tide', p.tide]
+  ].filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
+  if (!src.length) return w.label + '. ' + scale;
+  const sum = src.reduce((t, x) => t + x[1], 0);
+  const one = p.south > 0.5 * w.raw ? src.find(x => x[1] === p.south) : (src[0][1] > 0.5 * sum || src.length < 2) ? src[0] : null;
+  return w.label + ', mostly from ' + (one ? one[0] : src[0][0] + ' and ' + src[1][0]) + '. ' + scale;
+}
+
 // Paint the sheet body for `key`. Split out of openMetricModal so the paint path
 // can refresh an already-open sheet without reopening it.
 function refreshMetricModalBody(key) {
@@ -23288,7 +23309,8 @@ function refreshMetricModalBody(key) {
   // Place names: say which reading it is, and that Bower Lane's covers the whole bay.
   var alias = metricNameSet() !== 'place' ? '' : ({ entry: 'This is the Entry reading.', swim: 'This is the Chop reading.',
     surge: 'This is the Surge reading. It is named after Bower Lane, but it covers the push and pull across the whole bay and the point.' })[key] || '';
-  body.innerHTML = roHTML + (alias ? '<p style="margin:0 0 8px;font-weight:600;">' + alias + '</p>' : '') + '<p style="margin:0 0 10px;">' + info.text + '</p>' + metricBreakdownHTML(key) + whyLinkHTML(key);
+  const why = key === 'surge' ? surgeWhyText() : '';
+  body.innerHTML = roHTML + (why ? '<p style="margin:0 0 10px;font-weight:600;">' + why + '</p>' : '') + (alias ? '<p style="margin:0 0 8px;font-weight:600;">' + alias + '</p>' : '') + '<p style="margin:0 0 10px;">' + info.text + '</p>' + metricBreakdownHTML(key) + whyLinkHTML(key);
 }
 
 function openMetricModal(key) {
