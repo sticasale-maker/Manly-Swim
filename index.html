@@ -8306,6 +8306,14 @@ const SITE_DEFAULTS = {
   // 68 wall-cam hours: rank 0.69 -> 0.75, big days 0.38 -> 0.56; 29 Oct, 9 and 10 Nov
   // (NSW 10-11 s) unchanged, 1 Dec high tide Washy 52 -> Drifty 32, 7 Dec 18-19 h -> Steady 19.
   surgeSouthPeriodNsCap: 1,
+  // The cap reads NSW's LONGEST swell period over this hour and the next N hours. NSW gives only
+  // the strongest wave train's period, so when a long south swell overtakes a shorter one the
+  // number hops hours after the swell is there. 25 Dec 2026 forecast: NSW 8.8 s to 10:00 then
+  // 12.4 s from 11:00, height unchanged, with WW at 3.6-3.9 m 12-13 s all morning: Drifty 21
+  // stepped to Washy 52. Owner, 22 Dec 2026: fix it. Replay of forecast_history 23 Oct-22 Dec
+  // (1,438 h): 9 hours change band, all rougher; the 7 Dec buster is unchanged (NSW stayed at
+  // 8.7 s). No usable wall-cam hour covers it yet. 0 = this hour only, as before.
+  surgeSouthPeriodNsAheadH: 6,
   surgeSouthTideLo: 0.5,   // m — below this the south swell breaks on the shelf, nothing at the wall
   surgeSouthTideHi: 1.7,   // m — full exposure
   // ── High-water ceilings (26 Oct 2026, per owner) — NS path only ──────────────────
@@ -10090,6 +10098,24 @@ function wwSouthPeriod(d) {
   for (let k = -half; k <= half; k++) { const p = _wwPMap.get(t + k * 3600e3); if (p > 0) { sum += p; n++; } }
   return n ? sum / n : own;
 }
+// NSW's swell period for the cap in surgeSouthWrap: the longest over this hour and the next
+// SITE.surgeSouthPeriodNsAheadH in _matrix. Only NSW-fed rows count, so WW's own period can
+// never stand in for NSW's.
+let _nsPMap = null, _nsPMapSrc = null, _nsPMapLen = -1;
+function nsSouthPeriodCap(d) {
+  const own = d.swell1P || 0;
+  const ahead = (SITE.surgeSouthPeriodNsAheadH != null) ? SITE.surgeSouthPeriodNsAheadH : 0;
+  if (!(own > 0) || !(ahead > 0) || !d.dateTime || typeof _matrix === 'undefined' || !_matrix || !_matrix.length) return own;
+  if (_nsPMapSrc !== _matrix || _nsPMapLen !== _matrix.length) {
+    _nsPMap = new Map();
+    for (const r of _matrix) if (r && r.dateTime && r._nsFeed && r.swell1P > 0) _nsPMap.set(Date.parse(String(r.dateTime).replace(' ', 'T')), r.swell1P);
+    _nsPMapSrc = _matrix; _nsPMapLen = _matrix.length;
+  }
+  const t = Date.parse(String(d.dateTime).replace(' ', 'T'));
+  let best = own;
+  for (let k = 1; k <= ahead; k++) { const p = _nsPMap.get(t + k * 3600e3); if (p > best) best = p; }
+  return best;
+}
 // The hour's WillyWeather swell for the south term (owner, 22 Nov 2026: "fix the Worker's
 // 3-hourly south-swell spikes too"). From about day 6 WW reports swell only every 3 hours, so
 // on an exact-hour match the two hours between got NO south term and the score zig-zagged:
@@ -10132,7 +10158,7 @@ function surgeSouthWrap(d, tideM) {
   const H = w.swell1H || 0, D = w.swell1Dir || 0;
   let T = wwSouthPeriod(d) || w.swell1P || 0;
   // NSW's bay-mouth period caps WW's (see SITE.surgeSouthPeriodNsCap).
-  if (SITE.surgeSouthPeriodNsCap && d.swell1P > 0) T = Math.min(T, d.swell1P);
+  if (SITE.surgeSouthPeriodNsCap && d.swell1P > 0) T = Math.min(T, nsSouthPeriodCap(d));
   if (!(H > 0) || !(T > 0)) return 0;
   const ss = (x, a, b) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const shiftK = (SITE.surgeSouthTideShift != null) ? SITE.surgeSouthTideShift : 0;
