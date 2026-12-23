@@ -62,6 +62,9 @@ button{font-family:inherit;background:var(--ocean);color:#fff;border:0;border-ra
 .comfort{background:#fff7ef;border:1px solid #f6c9a8;border-radius:10px;padding:7px 10px;margin:0 0 9px;font-size:12px;line-height:1.5}
 .comfort b{color:var(--deep)}.comfort .cw{font-weight:700;color:#b5476e}
 .ht .m .cf{display:block;margin-top:3px}
+.ht .m .sc{display:block;margin-top:3px;font-weight:700}
+.nowc{background:#f3f0ff;border:1px solid #c9bdf3;border-radius:10px;padding:7px 10px;margin:0 0 9px;font-size:12px;line-height:1.5}
+.nowc b{color:var(--deep)}.nowc .tr{color:#5b5378}
 html,body{overscroll-behavior-y:contain}
 #ptr{position:fixed;left:50%;top:0;z-index:50;transform:translate(-50%,-48px);width:40px;height:40px;border-radius:50%;background:#fff;
 box-shadow:0 2px 8px rgba(0,0,0,.2);display:flex;align-items:center;justify-content:center;font-size:20px;color:#e84a8c;transition:transform .2s}
@@ -359,6 +362,23 @@ const DUSK_SUB='Manly · the beach view at sunset: the cam looks east, away from
 const DUSK_FOOT='Observed colour comes from the Manly Beach cam: each evening is measured the next morning';
 let MODE='dawn', DUSK_ROWS=[], duskStarted=false;
 async function loadDusk(){try{const r=await fetch(DUSK_URL,{cache:'no-store'});return r.ok?await r.json():null}catch(e){return null}}
+// SUNSET SATELLITE CHECK (owner, 23 Dec 2026: "confirm the forecast as soon as possible and all the way to the event"): the PC
+// scores each new Himawari scan from sunset - 3 h to sunset - 50 min (nearer sunset the satellite reads clear sky as low
+// cloud) and publishes nowcast.json: sat v7 (worst inland bank) and sat v6 (average), with every check of the evening.
+const NOWCAST_URL='https://app.viz.net.au/pink-dawn-data/nowcast.json';
+let NOWCAST=null;
+async function loadNowcast(){try{const r=await fetch(NOWCAST_URL+'?t='+Date.now(),{cache:'no-store'});NOWCAST=r.ok?await r.json():null}catch(e){NOWCAST=null}return NOWCAST}
+function nowcastVerdict(n,fc){   // fc = the forecast label the tile or card shows
+  const rank={Likely:3,Possible:2,'Faint glow':1,Unlikely:0}, a=rank[n.label_v7], b=rank[fc];
+  return b==null?n.label_v7:a===b?'confirms '+n.label_v7:a>b?'up to '+n.label_v7:'down to '+n.label_v7;
+}
+function nowcastBlock(n,fcLab){
+  const tr=(n.checks||[]).map(c=>c.scan_local+' <b>'+c.sat_v7+'</b>').join(' → ');
+  return '<div class="nowc"><b>Satellite check</b> on the '+n.scan_local+' scan: <b>'+nowcastVerdict(n,fcLab)+' '+n.sat_v7+'</b> (v7 test; v6 '+n.sat_v6+' '+n.label_v6+')'
+    +'<br>thickest cloud bank 100-400 km inland '+n.thick_max+'% (average '+n.thick+'%) · low cloud over Manly '+n.over_low+'% · cloud to light '+n.screen+'%'
+    +(n.checks&&n.checks.length>1?'<br><span class="tr">v7 this evening: '+tr+'</span>':'')
+    +'<br><span class="tr">updated every 10 min from 3 h to 50 min before sunset; the last scans before sunset can\'t be read</span></div>';
+}
 const pct=x=>x==null?'':Math.round(x*100);
 const sydTime=u=>u?new Date(u.replace(' ','T')+':00Z').toLocaleTimeString('en-AU',{timeZone:'Australia/Sydney',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const fromSunset=m=>m===''||m==null?'':+m===0?'sunset':(m>0?'+':'−')+Math.abs(m)+' min';
@@ -397,7 +417,7 @@ async function runDusk(){
   const pts=[[LAT,LON],...SEA_KM.map(k=>dest(LAT,LON,azR,k)),...LAND_KM.map(k=>dest(LAT,LON,azS,k))];
   const url='https://api.open-meteo.com/v1/forecast?latitude='+pts.map(p=>p[0]).join(',')+'&longitude='+pts.map(p=>p[1]).join(',')
     +'&hourly=cloud_cover_low,cloud_cover_mid,cloud_cover_high,precipitation&daily=sunset&timezone=Australia%2FSydney&past_days=7&forecast_days=4';
-  const [res,metar,duskAll]=await Promise.all([fetch(url).then(r=>r.json()),loadMetar(),loadDusk()]);
+  const [res,metar,duskAll]=await Promise.all([fetch(url).then(r=>r.json()),loadMetar(),loadDusk(),loadNowcast()]);
   if(!Array.isArray(res))throw new Error('Open-Meteo: '+JSON.stringify(res).slice(0,120));
   const loc=res[0].hourly, days=res[0].daily;
   let html='<div class="det" style="margin-bottom:8px">Sunset azimuth today '+azS.toFixed(1)+'° · cover over Manly and 100/200 km out to sea along the sunrise line ('+azR.toFixed(1)+'°) · blocking cloud 200-400 km inland along the sunset line</div>';
@@ -459,6 +479,7 @@ async function runDusk(){
       +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+(lab7s?' <span class="badge v2 '+lab7s[1]+'" title="v7 on the satellite: worst inland zone instead of the average; on test since 18 Dec">v7 sat '+lab7s[0]+' '+sat.sat_v7+'</span>':'')+'</span></div>'
       +duskWhen(ss.slice(11))
       +comfortSlot('dusk',d,ss.slice(11),!isPast&&Math.max(r.s3||0,r.s6||0)>=CFG.possible)
+      +(NOWCAST&&NOWCAST.date===d&&!(sat&&isPast)?nowcastBlock(NOWCAST,duskLabel(Math.max(r.s3||0,r.s6==null?0:r.s6),r.lo)[0]):'')
       +strip
       +'<div class="bars">'+v6Bar+v3Bar+satBars+v7Bar+obsBar+wallBar+'</div>'
       +obsDet+wallDet+v6Det+v3Det+satDet+v7Det
@@ -516,7 +537,9 @@ function heroTile(kind){
   }
   const ss=r.sunset;
   return '<div class="ht dusk"><div class="k">'+k+'</div><div class="d">'+heroDay(r.date)+'</div><div class="t">'+hmAdd(ss,WIN.sea[0])+'–'+hmAdd(ss,WIN.sea[1])+'</div>'
-    +'<div class="m"><b>'+lab+' '+st.score+'</b> sunset '+ss+' · colour on the clouds, then the western sky '+hmAdd(ss,WIN.west[0])+'–'+hmAdd(ss,WIN.west[1])+heroComfort('dusk',r.date,ss)+'</div></div>';
+    +'<div class="m"><b>'+lab+' '+st.score+'</b> sunset '+ss+' · colour on the clouds, then the western sky '+hmAdd(ss,WIN.west[0])+'–'+hmAdd(ss,WIN.west[1])
+    +(NOWCAST&&NOWCAST.date===r.date?'<span class="sc">Satellite '+NOWCAST.scan_local+': '+nowcastVerdict(NOWCAST,lab)+' '+NOWCAST.sat_v7+'</span>':'')
+    +heroComfort('dusk',r.date,ss)+'</div></div>';
 }
 // ---- COMFORT (owner, 17 Dec 2026): what it will feel like where people watch. Dawn from the beach at Manly; dusk from a
 // west-facing hill near Manly (coordinates below). Open-Meteo hourly, interpolated to the middle of the colour window. Shown only on
