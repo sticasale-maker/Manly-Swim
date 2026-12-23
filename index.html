@@ -7918,6 +7918,12 @@ const TUNE_PANEL = location.search.includes('tune=1') || location.search.include
 const GEM_DEBUG = location.search.includes('debug=1') || TUNE_PANEL; // tune view now also shows the score breakdown (old ?debug=1 page retired)
 const VRAIL = location.search.includes('vrail=1'); // ?vrail=1 → vertical sliders beside each image (B layout); default is horizontal (A)
 const CMP_FEEDS = location.search.includes('compare=1'); // ?compare=1 → show WW tick alongside NS dot on each rail
+// Set by hardRefresh() just before it reloads the page; read once.
+const PAGE_OPENED_AT = Date.now();
+const PULL_REFRESH = (function () {
+  try { const f = sessionStorage.getItem('swim_pull_refresh') === '1'; sessionStorage.removeItem('swim_pull_refresh'); return f; }
+  catch (e) { return false; }
+})();
 const FORCE_FRESH = location.search.includes('fresh=1'); // ?fresh=1 → bypass the 1h config + GEM-table cache and re-pull the sheet now. This device/load only; everyone else keeps the full SWIM_CONFIG_TTL.
 
 // =============================================================================
@@ -9292,7 +9298,7 @@ async function loadGemConfig(force) {
   if (!GEM_MODEL && !force) return;
   try {
     const cached = JSON.parse(localStorage.getItem(GEM_CONFIG_KEY) || 'null');
-    if (!FORCE_FRESH && cached && (Date.now() - cached.fetchedAt) < SWIM_CONFIG_TTL && cached.gemTable) {
+    if (!FORCE_FRESH && !PULL_REFRESH && cached && (Date.now() - cached.fetchedAt) < SWIM_CONFIG_TTL && cached.gemTable) {
       SITE.gemTable = cached.gemTable;
       diag('GEM table: cache hit (' + cached.gemTable.length + ' rows)');
       return;
@@ -9662,7 +9668,7 @@ async function loadNsDispConfig(force) {
     // into the new lookup would index rows 19–35 as undefined. Treat it as a miss.
     const cacheShapeOk = cached && cached.table && cached.table.length === NS_DISP_ROWS
                          && (!cached.blDisp || cached.blDisp.length === NS_DISP_ROWS);
-    if (!force && !FORCE_FRESH && cached && cacheShapeOk && (Date.now() - cached.fetchedAt) < SWIM_CONFIG_TTL) {
+    if (!force && !FORCE_FRESH && !PULL_REFRESH && cached && cacheShapeOk && (Date.now() - cached.fetchedAt) < SWIM_CONFIG_TTL) {
       applySavedNsDisp(cached);
       diag('NS disp: cache hit (' + cached.table.length + ' rows, SS ' + (SS_DISP_LOCK_FOLD?'FOLDED (locked)':(SITE.nsDispFold?'FOLDED':'36-row'))
         + ', BL ' + (SITE.blDisp ? (SITE.blDispFold?'FOLDED':'36-row') : 'n')
@@ -11227,6 +11233,9 @@ function loadCache(key) {
   try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch(e) { return null; }
 }
 function cacheIsFresh(cache, ttl) {
+  // After a pull-to-refresh nothing saved before this page opened counts as fresh, so it
+  // is all asked for again, but it is still there to show if the asking fails.
+  if (PULL_REFRESH && cache && cache.fetchedAt < PAGE_OPENED_AT) return false;
   return cache && cache.fetchedAt && (Date.now() - cache.fetchedAt) < ttl;
 }
 // A WW cache is only usable if it actually holds forecast rows that carry a
@@ -13106,6 +13115,11 @@ document.addEventListener('visibilitychange', function () {
       return;            // the full load fetches the wind observation as well
     }
   } catch (e) {}
+  // No reload needed, but midday, 5 pm or midnight has passed: rewrite the summary.
+  if (_forecastRendered && bannerOutdated()) {
+    _bannerGenerated = false;
+    generateBannerSummary().catch(bnErr => diag('banner error: ' + bnErr.message));
+  }
   refreshWindObsOnly('foreground');
 });
 
@@ -17157,12 +17171,14 @@ async function loadAndRender(forceRefresh = false) {
     }
 
     // Always attempt the summary banner, even if secondary data didn't arrive —
-    // generateBannerSummary has a built-in "weather unavailable" fallback. A baseline
-    // written offline from the saved forecast (_bannerSaved) is rewritten once, here:
-    // _bannerGenerated has to drop too, since generateBannerSummaryLocal returns
+    // generateBannerSummary has a built-in "weather unavailable" fallback.
+    // Rewritten after EVERY successful load (24 Dec 2026), not once per page life: the
+    // Oracle, _bannerFacts, the tab ribbon and siteCheck all come from here, and an app
+    // left in the background overnight kept yesterday's call beside today's rails.
+    // _bannerGenerated has to drop first, since generateBannerSummaryLocal returns
     // straight away while it is set.
-    if (_bannerSaved) { _bannerSaved = false; _bannerGenerated = false; }
-    if (!_bannerGenerated) generateBannerSummary();
+    _bannerSaved = false; _bannerGenerated = false;
+    generateBannerSummary().catch(bnErr => diag('banner error: ' + bnErr.message));
 
   } catch(e) {
     console.error('Load failed:', e);
@@ -17180,8 +17196,10 @@ async function loadAndRender(forceRefresh = false) {
       // down. Written ONCE from what is on screen (the local baseline; the Worker call
       // fails with the connection) and flagged, so the first load that gets through
       // rewrites it. On a red morning it is also what carries siteCheck (CLAUDE.md §1).
-      if (!_bannerGenerated && !_bannerSaved) {
-        _bannerSaved = true;
+      // Written again if the day or part of day has moved on since: the saved forecast
+      // still covers it, and yesterday's words under TODAY would be wrong.
+      if ((!_bannerGenerated && !_bannerSaved) || bannerOutdated()) {
+        _bannerSaved = true; _bannerGenerated = false;
         generateBannerSummary().catch(bsErr => diag('saved-forecast banner error: ' + bsErr.message));
       }
       // Silent auto-retry after 15 seconds
@@ -17204,9 +17222,10 @@ async function loadAndRender(forceRefresh = false) {
 // HARD REFRESH + PULL-TO-REFRESH
 // =============================================================================
 function hardRefresh() {
-  ['swim_ww_cache','swim_ww_cache_v2','swim_ww_cache_v3','swim_ww_cache_v4','swim_ww_cache_v5','swim_om_cache_v1','swim_om_cache_v2','swim_om_cache_v3','swim_omwx_cache_v1','swim_omwx_cache_v2','swim_omwx_cache_v3','swim_config_cache_v1','swim_config_cache_v2','swim_config_cache_v3','swim_config_cache_v4','swim_config_cache_v5','swim_config_cache_v6','swim_config_cache_v7','swim_config_cache_v8','swim_bw_cache_v1','swim_gem_config_v1','swim_gem_config_v2','swim_nsdisp_config_v1'].forEach(k => {
-    try { localStorage.removeItem(k); } catch(e) {}
-  });
+  // The saved forecast is NOT deleted (24 Dec 2026). It used to be, so pulling down with
+  // no signal, which the app's own note asks for, swapped a saved forecast for a blank
+  // page. The flag makes the next load treat every saved copy as stale instead.
+  try { sessionStorage.setItem('swim_pull_refresh', '1'); } catch (e) {}
   window.location.reload(true);
 }
 
@@ -17932,7 +17951,8 @@ async function bbPushToggle() {
 }
 
 // Render the strip from a reports array
-function bbRenderFromData(reports) {
+// `unknown`: the reports could not be loaded, which must never read as "none" (§8).
+function bbRenderFromData(reports, unknown) {
   const strip  = document.getElementById('bbStrip');
   const status = document.getElementById('bbStatus');
   const sub    = document.getElementById('bbSub');
@@ -17946,7 +17966,11 @@ function bbRenderFromData(reports) {
   const onCooldown   = lastMine > 0 && cooldownLeft > 0;
 
   // Status
-  if (count === 0) {
+  if (count === 0 && unknown) {
+    strip.className  = 'bb-strip community bb-quiet';
+    status.textContent = 'Couldn’t load bluebottle reports';
+    sub.textContent  = 'There may be some we can’t show';
+  } else if (count === 0) {
     strip.className  = 'bb-strip community bb-quiet';
     status.textContent = 'No blue bottles · last 48h';
     sub.textContent  = 'Seen some? Tap Report — a photo is optional';
@@ -17973,7 +17997,7 @@ function bbRenderFromData(reports) {
     .filter(r => bbSafePhoto(r.photo_url))
     .sort((a, b) => new Date(b.reported_at) - new Date(a.reported_at));
   _bbWarningActive = count > 0;   // any report, photo or not (§8: a forecast never outranks a community report)
-  _bbLastReports = reports;
+  if (!unknown) _bbLastReports = reports;
   try { bbTodayWarn(reports); } catch (e) {}
   try { document.dispatchEvent(new Event('bbreports')); } catch (e) {}   // Storm Watch tile repaints
   // A sighting appearing (or ageing out) changes whether the wind-forecast card
@@ -18031,6 +18055,15 @@ function bbRenderFromData(reports) {
 
 // Load and render (with a short cache to avoid hammering Supabase on every render tick)
 let _bbCache = null, _bbCacheAt = 0;
+let _bbGoodAt = 0;                       // last fetch that actually came back
+const BB_EMPTY_MAX_MS = 60 * 60 * 1000;  // an old "none" stops counting as none after this
+// Repaint from what we hold. Known reports stay up (each carries its own time); an empty
+// list is only "none" while it is recent, and nothing loaded at all is "couldn't load".
+function bbRenderHeld() {
+  const held = _bbCache || _bbLastReports || [];
+  const unknown = !held.length && (Date.now() - _bbGoodAt) > BB_EMPTY_MAX_MS;
+  bbRenderFromData(held, unknown);
+}
 // Two-tap confirm state for the Report button
 let _bbConfirming = false, _bbConfirmTimer = null;
 async function bbLoad() {
@@ -18041,7 +18074,7 @@ async function bbLoad() {
     }
     const reports = await bbFetch();
     _bbCache   = reports;
-    _bbCacheAt = Date.now();
+    _bbCacheAt = _bbGoodAt = Date.now();
     bbRenderFromData(reports);
     // The summary generates ONCE, and this fetch usually lands after it. Without
     // this repaint the bluebottle line would not show until the next cold load —
@@ -18049,7 +18082,7 @@ async function bbLoad() {
     try { refreshCommunitySummary(); } catch (e) {}
   } catch(e) {
     console.warn('Bluebottle fetch failed:', e.message);
-    bbRenderFromData(_bbCache || []);
+    bbRenderHeld();
   }
 }
 
@@ -18793,7 +18826,7 @@ async function visSubmit() {
 visLoad();
 setInterval(visLoad, VIS_CACHE_TTL);
 // Countdown refresh every minute
-setInterval(() => { if (_bbCache) bbRenderFromData(_bbCache); }, 60 * 1000);
+setInterval(() => { if (_bbCache) bbRenderHeld(); }, 60 * 1000);
 
 // =============================================================================
 // INIT
@@ -19968,6 +20001,12 @@ function runCalibration() {
 // CONDITIONS BANNER — AI-generated summary
 // =============================================================================
 let _bannerGenerated = false;
+// Which day and part of the day the summary on screen was written for. The page can live
+// for days in a phone's background, so the summary must not outlive its own TODAY.
+let _bannerFor = '';
+let _bannerSeq = 0;               // newest generateBannerSummary run; an older Worker reply is dropped
+function bannerForNow() { return localDateStr(new Date()) + ' ' + getBannerTimeContext(); }
+function bannerOutdated() { return !!_bannerFor && _bannerFor !== bannerForNow(); }
 // True while the banner on screen was written from a saved forecast because no load
 // had got through yet (loadAndRender's catch). The first load that succeeds rewrites it.
 let _bannerSaved = false;
@@ -20825,11 +20864,12 @@ function summaryConflict(text, facts) {
   // whether someone can handle it is theirs to decide (CLAUDE.md §1, mitigation).
   // Sentence-scoped to the safety subjects — surge, drift, the point, entry, swell —
   // so chop, which is comfort not safety, and "a fine morning" are left alone.
-  // Mirrors the Worker validator; change both together.
+  // Mirrors the Worker validator; change both together. No regex lookbehind in this file:
+  // Safari before 16.4 cannot parse one, and it takes the whole script down with it.
   {
     const HAZ  = /\b(surge|surging|surgy|drift|drifty|washy|push and pull|the point|entry|get(?:ting)? in|get(?:ting)? out|swell|waves?|shore ?break|wash)\b/;
     const COPE = /\b(manageable|unmanageable|handleable|nothing you can'?t handle|(?:easily|perfectly) handled|no (?:real )?problem|not a problem|nothing (?:serious|major|to worry about)|under control|won'?t (?:trouble|bother) (?:you|anyone|most)|you'?ll cope|easy to cope with|(?:is|are|stays?|should be) (?:fine|ok|okay))\b/;
-    const s = t.trim().split(/(?<=[.!?])\s+/).find(x => HAZ.test(x) && COPE.test(x));
+    const s = t.trim().replace(/([.!?])\s+/g, '$1\u0001').split('\u0001').find(x => HAZ.test(x) && COPE.test(x));
     if (s) return 'judges whether a swimmer can cope: "' + s.slice(0, 120) + '"';
   }
   if (v.entry && v.entry !== 'Easy' && /\beasy\b/.test(t))
@@ -20880,6 +20920,7 @@ function summaryConflict(text, facts) {
 // LLM wrapper: render the local baseline first (instant + safe), then try the
 // Worker summariser and re-skin the two prose lines only if it comes back clean.
 async function generateBannerSummary() {
+  const seq = ++_bannerSeq;
   await generateBannerSummaryLocal();
   // No call → nothing for the summariser to phrase. The Worker caches its answer per
   // hour for EVERY device, so a no-data draft must never reach it, and nor must one
@@ -20906,6 +20947,7 @@ async function generateBannerSummary() {
     if (!res.ok) return;
     const j = await res.json();
     if (!j || !j.water_text) return;
+    if (seq !== _bannerSeq) return;   // a newer summary has been written since this was asked for
     // The getting-out paragraph goes through the SAME check as the swim one.
     // Mitigation wording lands just as easily there — "wouldn't stay in long
     // unless you're confident" is exactly that shape — and validating only
@@ -21168,6 +21210,19 @@ async function generateBannerSummaryLocal() {
       `Sunny and clear${tempStr}, with ${windStr}. One of those days that makes you glad you live near the ocean.${chillStr || (avgWind >= 20 ? ' Bring a towel you can actually hold onto.' : ' Get in there.')}`,
       `Blue skies and sunshine${tempStr}. ${windStr.charAt(0).toUpperCase() + windStr.slice(1)}. Perfect morning to be at Manly.${chillStr || ' Don\'t forget the sunscreen.'}`,
     ]);
+  }
+
+  // The lines above are written for a good morning ("Get in there", "perfectly fine for a
+  // swim"). On any other day this paragraph describes the weather and nothing else: an
+  // invitation above a Dangerous entry is what CLAUDE.md §1 forbids (24 Dec 2026).
+  if (haveWx && _sv.safetyLevel !== 'good') {
+    const sky = avgRain > 60  ? 'Rain is very likely'
+              : avgRain > 30  ? 'Patchy showers are possible'
+              : avgCloud > 75 ? 'Overcast and grey'
+              : avgCloud > 45 ? 'A mix of cloud and sunshine'
+              :                 'Clear skies';
+    wxText = `${sky}${tempStr}, with ${windStr}.`
+      + (windChill && avgFeel != null ? ` It'll feel more like ${avgFeel}°.` : '');
   }
 
   // ── PARAGRAPH 2: In the water ─────────────────────────────────────────────
@@ -21670,6 +21725,7 @@ async function generateBannerSummaryLocal() {
   // Not on a no-call hour, so the next load that does bring NS data can write the
   // real summary over this one.
   if (!_noCall) _bannerGenerated = true;
+  _bannerFor = bannerForNow();
 
   // In-the-bay section: latest community diver report
   fetchLatestSighting().then(applySightingToBanner);
@@ -22611,7 +22667,8 @@ function submitFeedback(e) {
     var body = inp.value.trim();
     var nameEl = $('frName');
     var name = nameEl ? nameEl.value.trim() : '';
-    if (body.length === 0 || body.length > 200) return;
+    if (body.length === 0) return;
+    if (body.length > 1000) { setMsg('That’s over 1,000 characters. Please trim it a little.'); return; }   // = the box's maxlength and the database's limit
     if (frFoul(body)) { setMsg('Please keep it clean — remove the language and try again.'); return; }
     var btn = $('frSubmit'); if (btn) btn.disabled = true;
     setMsg('');
@@ -24034,8 +24091,14 @@ if ('serviceWorker' in navigator) {
   // (a worker was already in control at load), never on the first claim.
   var swHadController = !!navigator.serviceWorker.controller;
 
+  // And never unless the swimmer tapped Refresh (24 Dec 2026): sw.js activates a new
+  // build by itself, so this used to reload the page under a half-written report, or
+  // over a claim code shown only once. The toast offers it; the next open picks it up.
+  var swUserAsked = false;
+
   navigator.serviceWorker.addEventListener('controllerchange', function () {
     if (swRefreshing) return;
+    if (!swUserAsked) return;
     if (!swHadController) return;   // first claim — don't reload (would cut the splash)
     swRefreshing = true;
     window.location.reload();
@@ -24087,6 +24150,7 @@ if ('serviceWorker' in navigator) {
     SW_TOAST_SHOWN = true;
     toast.classList.add('show');
     refresh.onclick = function () {
+      swUserAsked = true;
       toast.classList.remove('show');
       // sw.js calls skipWaiting() on install, so the new worker normally
       // activates by itself; nudge it in case it's still waiting, then the
@@ -28997,7 +29061,7 @@ async function thfSubmit() {
   const code = thfMakeCode();
   try {
     let photo = null;
-    if (_thfPhoto) {
+    if (_thfPhoto && !_thfPractice) {   // a practice run sends nothing, photo included
       try { photo = await thfUploadPhoto(_thfPhoto.blob); }
       catch (e) { photo = null; }   // never lose the whole report over a photo
     }
