@@ -6946,6 +6946,42 @@ const SWIM_CONFIG_TTL  = 60 * 60 * 1000; // 1 hour
 })();
 
 // =============================================================================
+// ADMIN PASSWORD: the one reader, for stats, the board, intros and announcements.
+// ?token=... in the address is saved on this device once, then taken out of the
+// address bar, so an open tab can't keep writing it back. A password that has been
+// retired is ignored wherever it turns up: on 24 Dec 2026 an old address kept
+// overwriting the new one, and the announcement editor said "not authorised".
+// Only a fingerprint of the retired password is kept here (this repo is public).
+// =============================================================================
+var RETIRED_ADMIN_TOKENS = [0xceefed41];
+function adminTokenRetired(t) {
+  var h = 0x811c9dc5;
+  for (var i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193) >>> 0;
+  return RETIRED_ADMIN_TOKENS.indexOf(h) !== -1;
+}
+function saveAdminToken(t) {
+  t = String(t || '').replace(/^[\s"']+|[\s"']+$/g, '');
+  if (!t || adminTokenRetired(t)) return false;
+  try { localStorage.setItem('swim_admin_token', t); } catch (e) { return false; }
+  return true;
+}
+function adminToken() {
+  try {
+    var t = localStorage.getItem('swim_admin_token') || '';
+    return adminTokenRetired(t) ? '' : t;
+  } catch (e) { return ''; }
+}
+(function () {
+  try {
+    var u = new URL(location.href);
+    if (!u.searchParams.has('token')) return;
+    saveAdminToken(u.searchParams.get('token'));
+    u.searchParams.delete('token');
+    history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+  } catch (e) {}
+})();
+
+// =============================================================================
 // USAGE DASHBOARD — in-app analytics reports (admin only).
 // Opens on ?stats=1 ; token via ?token=… or the cached swim_admin_token (same
 // gate as the intros admin). Reads two security-definer RPCs guarded
@@ -6953,7 +6989,7 @@ const SWIM_CONFIG_TTL  = 60 * 60 * 1000; // 1 hour
 // Anon key only — no privileged secret is in this bundle.
 // =============================================================================
 (function () {
-  function tok() { try { return localStorage.getItem('swim_admin_token') || ''; } catch (e) { return ''; } }
+  function tok() { return adminToken(); }
   function sbURL() { return (typeof BB_SUPABASE_URL !== 'undefined') ? BB_SUPABASE_URL : ''; }
   function sbKEY() { return (typeof BB_SUPABASE_KEY !== 'undefined') ? BB_SUPABASE_KEY : ''; }
   function esc(s) {
@@ -7898,8 +7934,6 @@ const SWIM_CONFIG_TTL  = 60 * 60 * 1000; // 1 hour
   try {
     var sp = new URLSearchParams(location.search);
     if (sp.get('stats') === '1') {
-      var qt = sp.get('token');
-      if (qt) { try { localStorage.setItem('swim_admin_token', qt); } catch (e) {} }
       var go = function () { openPanel(); };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
     }
@@ -22988,12 +23022,8 @@ function onAssess(metric, val) {
   const allSet = _assessPct.entry != null && _assessPct.swim != null && _assessPct.surge != null;
 }
 
-// Admin token for the board / intro admin calls: ?token=... once, then localStorage.
-function camToken() {
-  const q = new URLSearchParams(location.search).get('token');
-  if (q) { try { localStorage.setItem('swim_admin_token', q); } catch (e) {} return q; }
-  try { return localStorage.getItem('swim_admin_token') || ''; } catch (e) { return ''; }
-}
+// Admin token for the board / intro admin calls (see adminToken).
+function camToken() { return adminToken(); }
 
 
 // When the shown slot changes, sync the "My call" handles to the model's
@@ -25996,7 +26026,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
   var _shownKind = null; // which set the popup is showing: 'loud' (forced) | 'all' (voluntary pill open)
 
   function $(id){ return document.getElementById(id); }
-  function token(){ try { return (typeof camToken === 'function') ? camToken() : (localStorage.getItem('swim_admin_token') || ''); } catch (e) { return ''; } }
+  function token(){ return adminToken(); }
   function escText(s){ return (s == null ? '' : String(s)).replace(/[&<>"]/g, function (c) { return { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]; }); }
 
   /* ---- rich-text sanitizer: rebuild a clean tree from an allowlist --------- */
@@ -27395,14 +27425,31 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
       '</div>';
   }
 
+  // Password box in place of the list, so a refused password is fixed here without
+  // leaving the editor: the form above it, and its saved draft, are not touched.
+  function askPassword(box, why){
+    box.innerHTML =
+      '<form id="annPwForm" autocomplete="on">' +
+        '<label for="annPwIn" style="display:block;color:var(--dim,#4a5f6e);font-size:13px;margin-bottom:8px;">' + escText(why) + '</label>' +
+        '<input type="text" name="username" value="swim-admin" autocomplete="username" hidden>' +
+        '<input class="aa-in" id="annPwIn" type="password" name="password" autocomplete="current-password" placeholder="Admin password">' +
+        '<button type="submit" class="aa-btn aa-pub">Unlock</button>' +
+      '</form>';
+    $('annPwForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (saveAdminToken($('annPwIn').value)) loadAdminList();
+      else askPassword(box, $('annPwIn').value ? 'That is the old password. Enter the new one.' : 'Enter the admin password to see and edit announcements.');
+    });
+  }
+
   async function loadAdminList(){
     var box = $('annAdminList'); if (!box) return;
     var tk = token();
-    if (!tk) { box.innerHTML = '<div style="color:var(--dim,#4a5f6e);font-size:13px;">No admin token \u2014 add <code>?token=\u2026</code> to the URL.</div>'; return; }
+    if (!tk) { askPassword(box, 'Enter the admin password to see and edit announcements.'); return; }
     box.innerHTML = '<div style="color:var(--dim,#4a5f6e);font-size:13px;">Loading\u2026</div>';
     try {
       var r = await fetch(RPC + 'admin_list_announcements', { method: 'POST', headers: hdrs, body: JSON.stringify({ p_token: tk }) });
-      if (!r.ok) { var lt = await r.text().catch(function () { return ''; }); throw new Error(r.status + ' ' + lt.slice(0, 180)); }
+      if (!r.ok) { var lt = await r.text().catch(function () { return ''; }); if (/not authorised/i.test(lt)) { askPassword(box, 'The password saved on this device was refused. Enter the current one.'); return; } throw new Error(r.status + ' ' + lt.slice(0, 180)); }
       var rows = await r.json(); if (!Array.isArray(rows)) rows = [];
       // The RPC orders by app, then sort_order; the list shows LIVE, SCHEDULED, PAST.
       var swim = byStatus(rows.filter(function (x) { return appOf(x) === 'swim'; }));
@@ -27490,7 +27537,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     }
   }
 
-  function openAnnounceAdmin(){ if (!token()) return; buildAdminOverlay(); var ov = $('annAdminOverlay'); if (ov) ov.classList.add('show'); loadAdminList(); }
+  function openAnnounceAdmin(){ if (!token() && !ADMIN_MODE) return; buildAdminOverlay(); var ov = $('annAdminOverlay'); if (ov) ov.classList.add('show'); loadAdminList(); }
   function closeAnnounceAdmin(){ var ov = $('annAdminOverlay'); if (ov) ov.classList.remove('show'); }
   window.openAnnounceAdmin = openAnnounceAdmin;
 
@@ -27780,7 +27827,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
 <script>
 // ===== NS BACKTEST BLOCK (admin ?backtest=1) — appended =====
 (function () {
-  function tok() { try { return localStorage.getItem('swim_admin_token') || ''; } catch (e) { return ''; } }
+  function tok() { return adminToken(); }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
