@@ -1096,6 +1096,7 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
   .wx-warn { margin: 0 0 10px; padding: 10px 14px; border-radius: 12px; background: #3a2419;
     border-left: 5px solid #e0653c; color: #f1e3d3; font-size: 13.5px; line-height: 1.45; }
   .wx-warn.wx-cold { background: #13283a; border-left-color: #6fa8dc; color: #dde9f3; }
+  .wx-warn.wx-waves { background: #3a1d1c; border-left-color: #e0695f; color: #f6e2df; }
   .wx-warn.wx-rain { background: #18293a; border-left-color: #8fb3c9; color: #dde9f3; }
   .wx-warn b { color: #fff; }
   .wx-warn-row + .wx-warn-row { margin-top: 6px; }
@@ -1109,6 +1110,7 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
     box-shadow: 0 12px 34px rgba(6,30,46,0.32); border-top: 6px solid #e0653c; max-height: 88dvh; overflow-y: auto; }
   #wxAlertCard.wx-cold { border-top-color: #6fa8dc; }
   #wxAlertCard.wx-rain { border-top-color: #8fb3c9; }
+  #wxAlertCard.wx-waves { border-top-color: #b0392f; }
   #wxAlertKicker { font-family: 'Inter', sans-serif; font-size: 10.5px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase;
     color: #b4532a; margin-bottom: 6px; }
   #wxAlertCard.wx-cold #wxAlertKicker, #wxAlertCard.wx-rain #wxAlertKicker { color: #2f6f9e; }
@@ -27561,7 +27563,8 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
 //     8 am ahead of a southerly, and the afternoon felt 14 C. Open-Meteo's apparent
 //     temperature moved by BOM's hourly air temperature, the same blend as the feels
 //     figure on the conditions strip. Without it, the air max stands in, labelled as air;
-//   - heavy rain: 20 mm or more forecast for the day.
+//   - heavy rain: 20 mm or more forecast for the day;
+//   - waves over the path (25 Dec 2026, owner): see waveEvents.
 // Tomorrow is checked from midday Sydney time; today until 3 pm (owner, 14 Nov 2026: the
 // day's box goes at 15:00, its event is mostly over), except hot and cold, which end at
 // 11 am on their day (owner, 19 Dec 2026: they stayed up longer than needed). Facts only: what is
@@ -27604,6 +27607,53 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     return (typeof c === 'number') ? c : null;
   }
 
+  // WAVES OVER THE PATH (25 Dec 2026, owner). A very big south swell on a very high tide
+  // throws water over the wall and the path. That morning, about 9:30, the owner saw it on
+  // the path and beyond (WW 5.2 m 172 deg 12 s, tide 2.1 m), while Surge read the same 52
+  // points it gives a 2.4 m swell, because its points are capped. An hour counts when WW's
+  // OFFSHORE swell is from 140-190 deg (Surge's full-weight sector) with H2T of WAVE_H2T or
+  // more, and the tide is WAVE_TIDE_M or more. FIRST GUESS from one clear day. Logged days
+  // that stay quiet: 9 Nov (H2T 96, tide 1.77 m), 8 and 10 Nov, 8 Dec, and 29 Oct (1.4 m
+  // swell, tide 1.93 m), when a swimmer did report waves over the walkway: this is for the
+  // big days only. It states the forecast and says where to keep clear of; it never scores
+  // anything and never says whether to swim. Reads _matrix, so no swell means no warning.
+  var WAVE_H2T = 90, WAVE_TIDE_M = 1.8, WAVE_DIR_LO = 140, WAVE_DIR_HI = 190;
+  function waveEvents() {
+    if (typeof _matrix === 'undefined' || !_matrix || !_matrix.length || typeof wwSouthSwell !== 'function') return [];
+    var h = sydHour(), days = [{ iso: sydDate(0), when: 'Today' }], out = [];
+    if (h >= 12) days.push({ iso: sydDate(1), when: 'Tomorrow' });
+    days.forEach(function (d) {
+      var runs = [], run = null;
+      _matrix.forEach(function (r) {
+        if (!r || String(r.dateTime).slice(0, 10) !== d.iso) return;
+        var hr = +String(r.dateTime).slice(11, 13), w = wwSouthSwell(r);
+        if (d.when === 'Today' && hr < h) return;
+        if (!w || typeof r.tideM !== 'number' || !(r.tideM >= WAVE_TIDE_M) ||
+            !(w.swell1Dir >= WAVE_DIR_LO && w.swell1Dir <= WAVE_DIR_HI) ||
+            !(w.swell1H * w.swell1H * w.swell1P >= WAVE_H2T)) return;
+        if (!run || hr > run.to + 1) { run = { from: hr, to: hr, tide: 0, swell: 0 }; runs.push(run); }
+        run.to = hr;
+        run.tide = Math.max(run.tide, r.tideM);
+        run.swell = Math.max(run.swell, w.swell1H);
+      });
+      if (!runs.length) return;
+      var times = runs.map(function (x) {
+        return (d.when === 'Today' && x.from === h ? 'until ' : 'from ' + hourTxt(x.from) + ' to ') + hourTxt((x.to + 1) % 24);
+      }).join(' and ');
+      var swell = Math.max.apply(null, runs.map(function (x) { return x.swell; }));
+      var tide = Math.max.apply(null, runs.map(function (x) { return x.tide; }));
+      out.push({ id: d.iso + '|waves', kind: 'waves', iso: d.iso, when: d.when,
+        html: '<b>' + d.when + ' (' + dayName(d.iso) + '): waves may break over the wall and the path, ' + times + '.</b> ' +
+              'About ' + (Math.round(swell * 2) / 2) + ' m of south swell offshore on a ' + tide.toFixed(1) + ' m tide. ' +
+              'Keep well clear of the wall and the railing.' });
+    });
+    return out;
+  }
+  function allEvents() { return waveEvents().concat(_fc ? findEvents(_fc) : []); }
+  function topKind(evs) {
+    return ['waves', 'hot', 'cold', 'rain'].filter(function (k) { return evs.some(function (e) { return e.kind === k; }); })[0];
+  }
+
   function findEvents(fc) {
     var out = [], today = sydDate(0), tomorrow = sydDate(1);
     var h = sydHour(), days = [];
@@ -27643,13 +27693,11 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
   function paintBanner() {
     var el = document.getElementById('wxWarn'); if (!el) return;
     if (!_events.length) { el.hidden = true; el.innerHTML = ''; return; }
-    var kind = _events.some(function (e) { return e.kind === 'hot'; }) ? 'hot'
-             : _events.some(function (e) { return e.kind === 'cold'; }) ? 'cold' : 'rain';
-    el.className = 'wx-warn wx-' + kind;
+    el.className = 'wx-warn wx-' + topKind(_events);
     el.hidden = false;
     var off = pGet(OFF_KEY) === '1';
     el.innerHTML = _events.map(function (e) { return '<div class="wx-warn-row">' + e.html + '</div>'; }).join('') +
-      '<div class="wx-warn-src">' + srcLine() +
+      '<div class="wx-warn-src">' + srcLine(_events) +
       (off ? ' <button type="button" class="wx-warn-on" id="wxWarnOn">Turn weather pop-ups back on</button>' : '') + '</div>';
     var on = document.getElementById('wxWarnOn');
     if (on) on.addEventListener('click', function () { pSet(OFF_KEY, ''); paintBanner(); });
@@ -27691,8 +27739,9 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     var k = {}; evs.forEach(function (e) { k[e.kind] = 1; });
     var when = evs.every(function (e) { return e.when === 'Tomorrow'; }) ? 'tomorrow' : evs.every(function (e) { return e.when === 'Today'; }) ? 'today' : 'ahead';
     var parts = [];
-    if (k.hot) parts.push('A hot day');
-    if (k.cold) parts.push('A cold day');
+    if (k.waves) parts.push('Possible waves over the path');
+    if (k.hot) parts.push(parts.length ? 'a hot day' : 'A hot day');
+    if (k.cold) parts.push(parts.length ? 'a cold day' : 'A cold day');
     if (k.rain) parts.push(parts.length ? 'heavy rain' : 'Heavy rain');
     return parts.join(' and ') + ' ' + when;
   }
@@ -27711,16 +27760,20 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     buildPopup();
     _shown = fresh;
     document.getElementById('wxAlertTitle').textContent = titleFor(fresh);
-    document.getElementById('wxAlertSrc').textContent = srcLine();
+    document.getElementById('wxAlertSrc').textContent = srcLine(fresh);
     document.getElementById('wxAlertBody').innerHTML = fresh.map(function (e) { return '<p>' + e.html + '</p>'; }).join('');
     var card = document.getElementById('wxAlertCard');
-    var kind = fresh.some(function (e) { return e.kind === 'hot'; }) ? 'hot' : fresh.some(function (e) { return e.kind === 'cold'; }) ? 'cold' : 'rain';
-    card.className = 'wx-' + kind;
+    card.className = 'wx-' + topKind(fresh);
     document.getElementById('wxAlertOverlay').classList.add('show');
   }
 
   var _src = '', _feels = false;
-  function srcLine() {
+  function srcLine(evs) {
+    var waves = evs.some(function (e) { return e.kind === 'waves'; });
+    var wx = evs.some(function (e) { return e.kind !== 'waves'; });
+    return (waves ? 'Swell and tide: WillyWeather.' : '') + (waves && wx ? ' ' : '') + (wx ? wxSrcLine() : '');
+  }
+  function wxSrcLine() {
     return (_src === 'bom' ? 'Forecast: Bureau of Meteorology, via WillyWeather.' : 'Forecast: Open-Meteo.') +
       (_feels ? ' Feels-like: Open-Meteo, set to ' + (_src === 'bom' ? 'BOM’s' : 'its') + ' hourly temperatures, 6 am to 7 pm.' : '') +
       (_feels ? ' Normal: the bay’s average daytime feels-like maximum for the month, 2016-25.'
@@ -27775,7 +27828,10 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     _fc = fc;
     _src = fc.src || '';
     _feels = Array.isArray(fc.feelsMax) && fc.feelsMax.some(function (v) { return typeof v === 'number'; });
-    _events = findEvents(fc);
+    refresh();
+  }
+  function refresh() {
+    _events = allEvents();
     paintBanner();
     maybePopup(0);
     // The Oracle appends this on the phone (appendCommunity), like the air line.
@@ -27816,10 +27872,13 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
   // The 11 am and 3 pm drops (and the midday add) also happen on an open page: re-read the saved
   // forecast every minute and repaint only when the list of events changed.
   function ids(evs) { return evs.map(function (e) { return e.id; }).join(';'); }
-  setInterval(function () {
-    if (!_fc) return;
-    if (ids(findEvents(_fc)) !== ids(_events)) use(_fc);
-  }, 60e3);
+  // The path warning also carries its hours and heights, so it is compared on its wording.
+  function changed() {
+    function key(evs) { return ids(evs) + evs.map(function (e) { return e.kind === 'waves' ? e.html : ''; }).join(''); }
+    if (key(allEvents()) !== key(_events)) refresh();
+  }
+  setInterval(changed, 60e3);
+  window.addEventListener('bannerfacts', changed);   // the swell rows load on their own clock
   function init() { _lastLoad = Date.now(); load(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
