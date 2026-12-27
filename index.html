@@ -4513,7 +4513,7 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
         <div class="sand-key" id="sandKey" hidden>
           <ul>
             <li><b>Flag</b> &ndash; the wind: hanging limp when it&rsquo;s still, flying flat when it&rsquo;s strong, and blowing the way the wind blows.</li>
-            <li><b>Rain</b> &ndash; more streaks for heavier rain; the slant shows the wind. Puddles mean it rained in the last couple of hours.</li>
+            <li><b>Rain</b> &ndash; more streaks for heavier rain; the slant shows the wind. Puddles mean it rained in the last couple of hours. For the current hour, Sydney Airport&rsquo;s report decides whether it is raining.</li>
             <li><b>Sky</b> &ndash; the cloud, the sun at its real height for the season, and the real moon at night. Fog, lightning and rainbows when they&rsquo;re forecast.</li>
             <li><b>People</b> &ndash; dressed for how warm it feels; more of them when the hour is pleasant, busier at weekends and in summer, and in hats and shade under a strong sun.</li>
           </ul>
@@ -11183,9 +11183,81 @@ function wxCodeInfo(code, night) {
 
 // Friendly short label + icon for the thin weather bar above the slider.
 // Swimmer-facing wording: sun / partly cloudy / cloud / chance of rain / rainy.
-// When the sky is dry but rain is likely, surface "Chance of rain".
-function wxBarInfo(code, rainProb, night) {
+// When the sky is dry but rain is likely, surface "Chance of rain". A shower code on a BOM
+// chance under 50% ("Shower or two", 25%) is a chance too, not showers (rainUnlikely).
+// BOM's chance of rain outranks Open-Meteo's amount (owner, 27 Dec 2026: 25% from BOM with a
+// wrong 0.5 mm from Open-Meteo drew rain on a dry afternoon). Under 50% it is only possible.
+function rainUnlikely(wx) { return !!(wx && wx.bomRain && wx.rainProb != null && wx.rainProb < 50); }
+
+// SYDNEY AIRPORT'S REPORT DECIDES RAIN FOR HOURS THAT HAVE HAPPENED (owner, 27 Dec 2026:
+// "syd airport must prevail to a global model of open meteo"). The half-hourly METAR (YSSY,
+// the Worker's /metar) is an observation, so for the current hour and past ones it replaces
+// Open-Meteo's rain amount; hours ahead stay on the forecast. Always shown with its time.
+// "//" in an automatic report means the weather was not determined: that is unknown, never
+// "dry", unless it also saw no cloud at all (NCD). Unknown falls back to the forecast rule.
+const METAR_URL = 'https://bold-rain-6ded.sticasale.workers.dev/metar';
+let _airportObs = [];   // [{ w: Sydney wall-clock ms, lvl: 0 dry, 1-3 light/moderate/heavy, null unknown }]
+function sydWallMs(ms) {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit',
+    day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms))
+    .reduce((a, x) => (a[x.type] = x.value, a), {});
+  return Date.parse(`${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00Z`);
+}
+function metarRain(raw) {
+  // Only the report itself: not the landing forecast after it, nor the remarks.
+  const toks = String(raw || '').split(/\s(?:RMK|TEMPO|BECMG|INTER|NOSIG|PROB\d\d|FM\d+)\b/)[0].trim().split(/\s+/);
+  let lvl = null;
+  toks.forEach(t => {
+    const m = /^([+-]?)(?:SH|TS|FZ)?((?:DZ|RA|SN|GR|GS|PL|UP)+)$/.exec(t);
+    if (m) lvl = Math.max(lvl || 0, m[1] === '-' || m[2] === 'DZ' ? 1 : m[1] === '+' ? 3 : 2);
+  });
+  if (lvl != null) return lvl;
+  if (toks.includes('NIL') || toks.length < 5) return null;
+  if (toks.includes('//') && !toks.includes('NCD')) return null;
+  return 0;
+}
+function airportRainAt(dt) {
+  if (!_airportObs.length || !dt) return null;
+  const MIN = 60000, slot = Date.parse(String(dt).replace(' ', 'T').substring(0, 13) + ':00:00Z');
+  const now = sydWallMs(Date.now());
+  if (!Number.isFinite(slot) || slot > now + 35 * MIN) return null;
+  let o = null;
+  if (slot > now - 30 * MIN) {            // the current hour: the latest report, if recent
+    o = _airportObs.reduce((a, x) => (!a || x.w > a.w) ? x : a, null);
+    if (now - o.w > 75 * MIN) return null;
+  } else {                                // a past hour: the wettest report in it
+    _airportObs.forEach(x => {
+      if (x.w > slot - 60 * MIN && x.w <= slot && x.lvl != null && (!o || x.lvl > o.lvl || (x.lvl === o.lvl && x.w > o.w))) o = x;
+    });
+  }
+  if (!o || o.lvl == null) return null;
+  const d = new Date(o.w), h = d.getUTCHours(), m = d.getUTCMinutes();
+  return { lvl: o.lvl, at: (h % 12 || 12) + (m ? ':' + (m < 10 ? '0' : '') + m : '') + (h < 12 ? 'am' : 'pm') };
+}
+async function refreshAirportRain() {
+  if (document.hidden) return;
+  try {
+    const res = await fetchWithTimeout(METAR_URL, 8000);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const j = await res.json();
+    if (!Array.isArray(j)) throw new Error('bad payload');
+    const obs = j.filter(o => o && Number.isFinite(o.obsTime))
+      .map(o => ({ w: sydWallMs(o.obsTime * 1000), lvl: metarRain(o.rawOb) }));
+    if (!obs.length) return;
+    _airportObs = obs;
+    const h = _matrix && _matrix[_sliderIdx];
+    if (_forecastRendered && h) renderSnapshot(h, wxLookup(h.dateTime));
+  } catch (e) { diag('Airport rain report failed (isolated): ' + e.message); }
+}
+setInterval(refreshAirportRain, 10 * 60 * 1000);
+document.addEventListener('visibilitychange', refreshAirportRain);
+setTimeout(refreshAirportRain, 0);
+
+function wxBarInfo(code, rainProb, night, unlikely, airport) {
   code = code ?? 0;
+  if (airport && airport.lvl > 0 && code < 51) return { icon:'🌧', desc:'Rainy' };
+  if (airport) unlikely = airport.lvl === 0;
+  if (unlikely && ((code >= 51 && code <= 67) || (code >= 80 && code <= 82))) return { icon:'🌦', desc:'Chance of rain' };
   if (code <= 3 && rainProb != null && rainProb >= 40) return { icon:'🌦', desc:'Chance of rain' };
   if (code === 0)  return night ? { icon:'🌙', desc:'Clear' }        : { icon:'☀️', desc:'Sunny' };
   if (code <= 2)   return night ? { icon:'🌙', desc:'Mostly clear' } : { icon:'🌤', desc:'Partly cloudy' };
@@ -11915,7 +11987,7 @@ function mergeOMarineMatrix(matrix, omData) {
 // =============================================================================
 // FETCH OPEN-METEO WEATHER (temp, wind chill, cloud, rain, sunrise/sunset)
 // =============================================================================
-const OM_WX_CACHE_KEY = 'swim_omwx_cache_v5';   // v5: adds precipitation + uv_index (On the sand, 12 Oct 2026); v4 added relative_humidity_2m
+const OM_WX_CACHE_KEY = 'swim_omwx_cache_v6';   // v6: bomRain (27 Dec 2026); v5: adds precipitation + uv_index (On the sand, 12 Oct 2026); v4 added relative_humidity_2m
 const OM_WX_CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours (matches marine — weather changes slowly; halves live API hits)
 
 // Stripped-down request: just the variables the temp / feels-like / sun cards
@@ -12048,7 +12120,7 @@ function overlayBomWeather(data, bom) {
     const m = s && BOM_PRECIS[s.precisCode];
     if (m) { h.wxCode = m[0]; h.cloud = m[1]; h.precis = s.precis || null; }
     const c = bomNearest(chance, k, 90);
-    if (c && Number.isFinite(c.probability)) h.rainProb = c.probability;
+    if (c && Number.isFinite(c.probability)) { h.rainProb = c.probability; h.bomRain = true; }
     if (t || m || c) h.src = 'bom';
     hourly[k] = h;
   });
@@ -14043,12 +14115,21 @@ function renderSandBoard(h, wx) {
   //   Light    chance 50%+ or any amount, under 2.5 mm (a high chance with 0 mm in this
   //            exact hour still reads Light: rain is likely around it)
   //   Moderate 2.5-7.6 mm      Heavy  over 7.6 mm
+  // A BOM chance under 50% caps the band at Possible whatever amount Open-Meteo has, and
+  // that amount is not shown (rainUnlikely, 27 Dec 2026).
+  // For the current and past hours Sydney Airport's report, when there is one, replaces the
+  // amount altogether (airportRainAt): dry caps the band at Possible with nothing falling,
+  // rain there sets the band.
+  var ap = airportRainAt(h.dateTime);
   var hasRain = !!(wx && wx.rainProb != null);
   sandBlock('sandRain', hasRain);
   if (hasRain) {
     var pr = wx.rainProb, mm = (wx.rainMm != null && isFinite(wx.rainMm)) ? wx.rainMm : 0;
-    var band, frac;
-    if (mm >= 7.6)                  { band = 4; frac = Math.min(1, (mm - 7.6) / 12.4); }
+    var band, frac, capped = mm >= 0.1 && rainUnlikely(wx);
+    if (ap && ap.lvl)               { band = ap.lvl + 1; frac = 0.5; }
+    else if (ap)                    { band = pr >= 20 ? 1 : 0; frac = pr >= 20 ? Math.min(0.99, (pr - 20) / 30) : pr / 20; }
+    else if (capped)                { band = 1; frac = Math.max(0, (pr - 20) / 30); }
+    else if (mm >= 7.6)             { band = 4; frac = Math.min(1, (mm - 7.6) / 12.4); }
     else if (mm >= 2.5)             { band = 3; frac = (mm - 2.5) / 5.1; }
     else if (pr >= 50 || mm >= 0.1) { band = 2; frac = mm >= 0.1 ? mm / 2.5 : Math.min(0.4, (pr - 50) / 125); }
     else if (pr >= 20)              { band = 1; frac = (pr - 20) / 30; }
@@ -14058,10 +14139,10 @@ function renderSandBoard(h, wx) {
     //   Possible (nothing forecast)                -> nothing falling
     //   Light, under 0.5 mm unless 70%+ and 0.2 mm -> a few drops
     //   Light from 0.5 mm (or 70%+ with 0.2 mm), Moderate, Heavy -> as the row
-    var picBand = band >= 3 ? band : band === 2 ? ((mm >= 0.5 || (pr >= 70 && mm >= 0.2)) ? 2 : 1) : 0;
-    var mmTxt = wx.rainMm == null ? '' : (mm >= 0.1 ? mm.toFixed(1) + ' mm' : '0 mm');
+    var picBand = ap ? (ap.lvl ? band : 0) : band >= 3 ? band : band === 2 ? ((mm >= 0.5 || (pr >= 70 && mm >= 0.2)) ? 2 : 1) : 0;
+    var mmTxt = (wx.rainMm == null || capped || ap) ? '' : (mm >= 0.1 ? mm.toFixed(1) + ' mm' : '0 mm');
     sandText('sandRainVal', ['Dry', 'Possible', 'Light', 'Moderate', 'Heavy'][band]);
-    sandText('sandRainDetail', Math.round(pr) + '% chance' + (wx.rainMm == null ? '' : ' · ' + (mm >= 0.1 ? mm.toFixed(1) + ' mm this hour' : 'no rain this hour')));
+    sandText('sandRainDetail', Math.round(pr) + '% chance' + (ap ? ' · ' + ['dry', 'light rain', 'rain', 'heavy rain'][ap.lvl] + ' at Sydney Airport ' + ap.at : (wx.rainMm == null || capped) ? '' : ' · ' + (mm >= 0.1 ? mm.toFixed(1) + ' mm this hour' : 'no rain this hour')));
     sandText('sandRainCap', Math.round(pr) + '%' + (mmTxt ? ' · ' + mmTxt : ''));
     var rg = document.getElementById('sandRainGlyph');
     if (rg) rg.textContent = ['🌂', '🌦️', '🌧️', '🌧️', '⛈️'][band];
@@ -14119,8 +14200,9 @@ function renderSandBoard(h, wx) {
       for (var b = 1; b <= 2; b++) {
         var d = new Date(t0 - b * 3600e3), p = function (n) { return (n < 10 ? '0' : '') + n; };
         var key = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':00';
-        var w = sandWxExact(key);
-        if (w && w.rainMm != null && (w.rainMm >= 0.5 || ((w.rainProb || 0) >= 70 && w.rainMm >= 0.2))) return true;
+        var w = sandWxExact(key), wa = airportRainAt(key);
+        if (wa) { if (wa.lvl) return true; continue; }
+        if (w && w.rainMm != null && !rainUnlikely(w) && (w.rainMm >= 0.5 || ((w.rainProb || 0) >= 70 && w.rainMm >= 0.2))) return true;
       }
       return false;
     })()
@@ -15257,9 +15339,11 @@ function renderSnapshot(h, wx) {
     // Thin weather bar above the slider
     const wxBarIconEl = document.getElementById('wxBarIcon');
     if (wxBarIconEl) {
-      const b = wxBarInfo(wx.wxCode ?? 0, wx.rainProb, _night);
+      const b = wxBarInfo(wx.wxCode ?? 0, wx.rainProb, _night, rainUnlikely(wx), airportRainAt(h.dateTime));
       wxBarIconEl.textContent = b.icon;
       document.getElementById('wxBarDesc').textContent  = b.desc;
+      // "Chance of rain" is cut off at full size on a phone.
+      document.getElementById('wxBarDesc').style.fontSize = b.desc.length > 13 ? 'clamp(12px, 3.8vw, 17px)' : '';
       var _feelsWrap = document.querySelector('.wx-bar-feels'); if (_feelsWrap) _feelsWrap.style.visibility = '';
       document.getElementById('wxBarFeels').textContent =
         wx.feelsLike != null ? Math.round(wx.feelsLike) + '°' : '—';
