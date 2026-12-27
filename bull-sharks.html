@@ -146,6 +146,10 @@ ul.refs{margin:0;padding-left:1.4em;display:grid;gap:8px;font-size:.88rem;max-wi
 .dietbar span:nth-child(n+3){padding:0}
 .quote{background:var(--surface);border:1px solid var(--rule);border-left:4px solid var(--accent);border-radius:6px;padding:16px 18px;display:grid;gap:12px}
 .quote p{max-width:72ch}
+/* The hotspots map at full size, over the page: the link alone opened the bare image, with no way back. */
+.zoomed{border:0;padding:0;margin:0;width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;background:#07191f;overflow:auto}
+.zoomed img{display:block;width:auto;max-width:none;height:auto;margin:calc(66px + env(safe-area-inset-top,0px)) auto 24px}
+.zoomed button{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:12px;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid rgba(200,189,160,.45);background:#142f3d;color:#fff;font:600 15px Inter,system-ui,sans-serif;cursor:pointer}
 </style>
 </head>
 <body>
@@ -266,7 +270,7 @@ ul.refs{margin:0;padding-left:1.4em;display:grid;gap:8px;font-size:.88rem;max-wi
 <section aria-labelledby="where-h">
   <h2 id="where-h">Where in the harbour?</h2>
   <p>Everywhere the receivers were: from Middle Harbour and North Harbour to the Lane Cove and Parramatta rivers. Two stretches stood out (Smoothey 2019).</p>
-  <figure class="chartbox"><h3>The hotspots, year by year</h3><a href="images/bulls/hotspots.webp" aria-label="Open the map at full size"><img src="images/bulls/hotspots.webp" width="978" height="423" loading="lazy" alt="Map of Sydney Harbour from the Parramatta River in the west to the Heads in the east, with crosses for the listening receivers and coloured circles for each year's hotspots of bull shark detections from 2010 to 2015. The largest circles lie in the Parramatta River, in the main harbour east of the Harbour Bridge and near the harbour entrance."></a><figcaption>Where tagged bull sharks gathered in each year from 2010 to 2015. A cross is a receiver on the harbour bed; a circle is that year's hotspot, larger where more sharks were heard. The hotspots move from year to year, and they lie along the whole harbour, from the Parramatta River to the entrance. Reproduced from Smoothey, Lee and Peddemors 2019, <i>Scientific Reports</i> 9: 18864, <a href="https://doi.org/10.1038/s41598-019-54365-x">doi:10.1038/s41598-019-54365-x</a>, under a <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</a> licence (Figure 8, with the printed caption trimmed off). Tap the map to open it at full size.</figcaption></figure>
+  <figure class="chartbox"><h3>The hotspots, year by year</h3><a id="hotspotsOpen" href="images/bulls/hotspots.webp" aria-label="Open the map at full size"><img src="images/bulls/hotspots.webp" width="978" height="423" loading="lazy" alt="Map of Sydney Harbour from the Parramatta River in the west to the Heads in the east, with crosses for the listening receivers and coloured circles for each year's hotspots of bull shark detections from 2010 to 2015. The largest circles lie in the Parramatta River, in the main harbour east of the Harbour Bridge and near the harbour entrance."></a><figcaption>Where tagged bull sharks gathered in each year from 2010 to 2015. A cross is a receiver on the harbour bed; a circle is that year's hotspot, larger where more sharks were heard. The hotspots move from year to year, and they lie along the whole harbour, from the Parramatta River to the entrance. Reproduced from Smoothey, Lee and Peddemors 2019, <i>Scientific Reports</i> 9: 18864, <a href="https://doi.org/10.1038/s41598-019-54365-x">doi:10.1038/s41598-019-54365-x</a>, under a <a href="https://creativecommons.org/licenses/by/4.0/">Creative Commons Attribution 4.0</a> licence (Figure 8, with the printed caption trimmed off). Tap the map to open it at full size.</figcaption></figure>
   <div class="notes">
     <div class="note"><h3>East of the Bridge</h3><p>The water around Garden Island, the Opera House and Kirribilli was one hotspot. It is the stretch where a Navy diver was bitten in Woolloomooloo Bay in February 2009, the event that started the tagging program.</p></div>
     <div class="note"><h3>Mortlake Point</h3><p>The second hotspot is well up the Parramatta River. Hotspots were more likely where the water is shallow, under about 5&nbsp;m on average, with a steep drop-off beside it.</p></div>
@@ -946,5 +950,24 @@ function sharePage(btn){
   });
 })();
 </script>
+<dialog class="zoomed" id="hotspotsZoom" aria-label="The hotspots map at full size"><button type="button">&times; Close</button><img alt=""></dialog>
+<script>
+(function () {
+  var a = document.getElementById('hotspotsOpen'), d = document.getElementById('hotspotsZoom');
+  if (!a || !d || !d.showModal) return;
+  a.addEventListener('click', function (e) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    var img = d.querySelector('img');
+    img.src = a.href; img.alt = a.querySelector('img').alt;
+    d.showModal();
+    history.pushState({ zoomed: 1 }, '');                  // phone Back closes the map, not the page
+  });
+  d.querySelector('button').addEventListener('click', function () { d.close(); });
+  d.addEventListener('close', function () { if (history.state && history.state.zoomed) history.back(); });
+  window.addEventListener('popstate', function () { if (d.open) d.close(); });
+})();
+</script>
+<script src="back-pill.js" defer></script>
 </body>
 </html>

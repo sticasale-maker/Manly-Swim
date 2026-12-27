@@ -1535,7 +1535,8 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
     font-size: 9px; letter-spacing: 0.5px; color: var(--dim);
     margin-top: 3px; text-align: center;
   }
-  /* Full-size report photo, inside the app (27 Dec 2026, per owner): it used to open the
+  .bd-shot { display: block; width: fit-content; max-width: 100%; }
+  /* Full-size photo (bluebottle report or Bay Talk), inside the app (27 Dec 2026, per owner): it used to open the
      bare image in a new window, which has no way back or on. Lies behind the tab bar, so
      the tabs stay in reach, and sits under it and the More sheet (588-590). */
   .bb-viewer { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 587; background: #07191f;
@@ -1754,7 +1755,10 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
   .sight-tile.sel { border-color: var(--ocean); }
   .sight-tile.sel img { filter: none; }
   .sight-tile.sel .sight-tick { display: flex; }
-  .sight-foot { display: flex; gap: 8px; margin-top: 14px; }
+  /* Pinned to the foot of the sheet: on a long one (sightings, stolen bag) Cancel sat
+     several screens down, with nothing else on the sheet saying how to get out. */
+  .sight-foot { display: flex; gap: 8px; margin: 14px -14px -18px; padding: 10px 14px calc(18px + env(safe-area-inset-bottom, 0px));
+    position: sticky; bottom: -18px; z-index: 2; background: #eaf0f3; }
   .sight-cancel, .sight-submit {
     font-family: 'Bebas Neue', sans-serif; font-size: 15px; letter-spacing: 1.3px;
     padding: 12px; border-radius: 10px; border: 1.5px solid; cursor: pointer; line-height: 1;
@@ -17994,32 +17998,30 @@ function bbToggle(ev) {
 }
 
 // ── Photo viewer ─────────────────────────────────────────────────────────────
-// A tapped report photo opens over the page with Close and the tab bar still in reach.
-// Close, Back, Escape, a tap beside the photo or any tab gets out. The link keeps its
-// href, so ctrl/middle-click still opens the image itself in a new browser tab.
+// A tapped photo (bluebottle report or Bay Talk) opens over the page with Close and the
+// tab bar still in reach. Close, Escape, a tap beside the photo or any tab gets out; phone
+// Back does too, through the "Back closes what is open" block. The link keeps its href,
+// so ctrl/middle-click still opens the image itself in a new browser tab.
 (function () {
-  let box = null, opener = null, scrollMode = 'auto';
+  let box = null, opener = null;
   const isOpen = () => !!box && !box.hidden;
   function build() {
     box = document.createElement('div');
     box.className = 'bb-viewer'; box.id = 'bbViewer'; box.hidden = true;
-    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Bluebottle report photo');
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Photo');
     box.innerHTML = '<button type="button" class="bb-viewer-x">&times; Close</button>' +
       '<img alt=""><div class="bb-viewer-cap"></div>';
     box.addEventListener('click', e => { if (e.target.tagName !== 'IMG') close(); });
     document.body.appendChild(box);
   }
-  function hide() {
+  function close() {
+    if (!isOpen()) return;
     box.hidden = true;
     box.querySelector('img').removeAttribute('src');
     if (opener && opener.isConnected) { try { opener.focus({ preventScroll: true }); } catch (e) {} }
     opener = null;
   }
-  function close() {
-    if (!isOpen()) return;
-    hide();
-    if (history.state && history.state.bbPhoto) history.back();   // drop the entry open() added
-  }
+  window.closePhotoViewer = close;
   function open(a) {
     if (!box) build();
     const thumb = a.querySelector('img'), img = box.querySelector('img');
@@ -18027,30 +18029,78 @@ function bbToggle(ev) {
     box.querySelector('.bb-viewer-cap').textContent = (a.querySelector('.bb-shot-time') || {}).textContent || '';
     opener = a;
     box.hidden = false;
-    // Phone Back closes the photo rather than leaving the app. Scroll restoration is off
-    // meanwhile, or stepping back would undo the scroll of a tab tapped to get out.
-    if (!(history.state && history.state.bbPhoto)) {
-      try {
-        scrollMode = history.scrollRestoration || 'auto';
-        history.scrollRestoration = 'manual';
-        history.pushState({ bbPhoto: 1 }, '');
-      } catch (e) {}
-    }
     box.querySelector('.bb-viewer-x').focus({ preventScroll: true });
   }
-  window.addEventListener('popstate', () => {
-    if (isOpen()) hide();
-    try { history.scrollRestoration = scrollMode; } catch (e) {}
-  });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   document.addEventListener('click', e => {
     const t = e.target.closest ? e.target : null; if (!t) return;
-    const a = t.closest('#bbGallery .bb-shot');
+    const a = t.closest('#bbGallery .bb-shot, .bd-shot');
     if (a) {
       if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
       e.preventDefault(); open(a);
     } else if (isOpen() && t.closest('#tabbar [role="tab"]')) close();
   });
+})();
+
+// ── Back closes what is open ─────────────────────────────────────────────────
+// Phone Back used to leave the app from inside any pop-up, sheet or enlarged map
+// (27 Dec 2026, per owner: no dead ends). Every layer opened by a tap now has one browser
+// history entry, and Back closes the top layer. Nothing else has to call this: the layers
+// are read from the page after each tap, so a new pop-up only needs a line in LAYERS.
+// Not here on purpose: announcements, which only their X closes (2 Oct 2026, per owner),
+// and the pop-ups that arrive by themselves on opening the app.
+(function () {
+  const $1 = sel => document.querySelector(sel);
+  const press = sel => () => { const b = $1(sel); if (b) b.click(); };
+  // [is it open, close it, entries it needs], top layer first. Choose sections takes two:
+  // closing it goes back to the More sheet, which is a layer itself.
+  const LAYERS = [
+    ['#habitOk.show', press('#habitOkBtn')],
+    ['#bbViewer:not([hidden])', () => closePhotoViewer()],
+    ['#thfUpdScrim.open', () => thfUpdClose()],
+    ['#thfCardScrim.open', () => thfCardClose()],
+    ['#theftScrim.open', () => theftClose()],
+    ['#sightScrim.open', () => sightClose()],
+    ['#visScrim.open', () => visClose()],
+    ['#qrOverlay.show', () => hideQr()],
+    ['#news-overlay.open', () => closeNews()],
+    ['#metric-modal.open', () => closeMetricModal()],
+    ['#divers-modal.open', () => closeDiversModal()],
+    ['#aqModal.open', press('#aqModal .db-modal-close')],
+    ['#waFsHost', () => closeWeekFullscreen()],
+    ['.chop-graph-wrap.sw-zoom', press('.chop-graph-wrap.sw-zoom .sw-zoom-btn')],
+    ['.radar-zoom', press('#radarZoom')],
+    ['#customPanel.cp-sheet.show', press('#customClose'), 2],
+    ['body.more-open', press('#moreScrim')],
+    ['#panel-timeline.active', () => switchTab('snapshot')],
+  ];
+  const depth = () => LAYERS.reduce((n, l) => n + ($1(l[0]) ? (l[2] || 1) : 0), 0);
+  const entry = () => (history.state && history.state.layer) || 0;
+  let scrollMode = 'auto', timer = 0;
+  function sync() {
+    const want = depth(), have = entry();
+    if (want === have) return;
+    try {
+      if (want < have) { history.go(want - have); return; }   // closed on screen: drop its entry
+      // Scroll restoration is off while a layer is open, or stepping back would undo the
+      // scroll of a tab tapped to get out.
+      if (!have) { scrollMode = history.scrollRestoration || 'auto'; history.scrollRestoration = 'manual'; }
+      for (let n = have + 1; n <= want; n++) history.pushState({ layer: n }, '');
+    } catch (e) {}
+  }
+  const later = () => { clearTimeout(timer); timer = setTimeout(sync, 60); };
+  window.addEventListener('popstate', () => {
+    const have = entry();
+    if (depth() > have) {
+      const top = LAYERS.find(l => $1(l[0]));
+      if (top) { try { top[1](); } catch (e) {} }
+      later();                                   // once the page settles, entries match layers
+    }
+    if (!have) { try { history.scrollRestoration = scrollMode; } catch (e) {} }
+  });
+  document.addEventListener('click', later, true);
+  document.addEventListener('keydown', later, true);
+  window.addEventListener('pageshow', later);    // a reload keeps the entry but not the layer
 })();
 
 // ── Push opt-in ──────────────────────────────────────────────────────────────
@@ -22562,7 +22612,7 @@ function submitFeedback(e) {
     // since a visitor wrote it. Marco's replies (author_role 'admin', the column
     // default) keep the avatar/VIZ badge and an unmasked, trusted body.
     var rph = safePhoto(r.image_url);
-    var rphoto = rph ? '<img class="bd-photo" src="' + esc(rph) + '" alt="Photo attached to this reply" loading="lazy" onclick="window.open(this.src,\'_blank\',\'noopener\')">' : '';
+    var rphoto = rph ? '<a class="bd-shot" href="' + esc(rph) + '" target="_blank" rel="noopener"><img class="bd-photo" src="' + esc(rph) + '" alt="Photo attached to this reply" loading="lazy"></a>' : '';
     if (r.author_role === 'user'){
       var un = (r.name && String(r.name).trim()) ? esc(frMask(String(r.name).trim())) : 'Anonymous';
       return '<div class="bd-reply bd-reply--user' + fresh + '">' +
@@ -22617,7 +22667,7 @@ function submitFeedback(e) {
       ? '<div class="bd-replies">' + p.replies.map(function(r){ return replyHTML(r, p.id, adminOn, newSince); }).join('') + '</div>'
       : '';
     var ph = safePhoto(p.image_url);
-    var photo = ph ? '<img class="bd-photo" src="' + esc(ph) + '" alt="Photo attached to this post" loading="lazy" onclick="window.open(this.src,\'_blank\',\'noopener\')">' : '';
+    var photo = ph ? '<a class="bd-shot" href="' + esc(ph) + '" target="_blank" rel="noopener"><img class="bd-photo" src="' + esc(ph) + '" alt="Photo attached to this post" loading="lazy"></a>' : '';
     var vote;
     if (p.reactions) {
       // Multi-reactions: a row of emoji, each with its own count; the device's pick is highlighted.
