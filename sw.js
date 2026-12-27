@@ -27,6 +27,7 @@ const SHELL_ASSETS = [
   // Defibrillator page (5 Nov 2026): must open with no signal on the beach.
   './aed.html',
   './images/aed-cabinet.webp',
+  './back-pill.js',
   // On the sand weather picture (14 Oct 2026): the painted promenade and its figures, so the
   // picture paints in a car park with no signal, like the rows under it.
   './images/sand/promenade.webp',
