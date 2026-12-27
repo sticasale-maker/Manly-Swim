@@ -1535,6 +1535,20 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
     font-size: 9px; letter-spacing: 0.5px; color: var(--dim);
     margin-top: 3px; text-align: center;
   }
+  /* Full-size report photo, inside the app (27 Dec 2026, per owner): it used to open the
+     bare image in a new window, which has no way back or on. Lies behind the tab bar, so
+     the tabs stay in reach, and sits under it and the More sheet (588-590). */
+  .bb-viewer { position: fixed; left: 0; right: 0; top: 0; bottom: 0; z-index: 587; background: #07191f;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    padding: calc(env(safe-area-inset-top, 0px) + 64px) 12px 14px; }
+  .bb-viewer[hidden] { display: none; }
+  body.tabs-on .bb-viewer { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 14px); }
+  .bb-viewer img { flex: 0 1 auto; min-height: 0; max-width: 100%; object-fit: contain; border-radius: 8px; }
+  .bb-viewer-cap { flex: none; color: #e6dfcc; font-size: 14px; text-align: center; }
+  .bb-viewer-x { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 10px); right: 12px;
+    min-height: 44px; padding: 0 16px; border-radius: 22px; border: 1px solid rgba(200,189,160,0.45);
+    background: #142f3d; color: #fff; font: 600 15px 'Inter', sans-serif; cursor: pointer; }
+  .bb-viewer-x:focus-visible { outline: 2px solid var(--ocean); outline-offset: 2px; }
   /* Opt-in for bluebottle push alerts — inline in the strip head row (hidden until a
      VAPID key is configured). Compact so it fits beside Report without a separate row. */
   .bb-notify {
@@ -17978,6 +17992,66 @@ function bbToggle(ev) {
   const open = gallery.classList.toggle('open');
   if (chev) chev.style.transform = open ? 'rotate(180deg)' : '';
 }
+
+// ── Photo viewer ─────────────────────────────────────────────────────────────
+// A tapped report photo opens over the page with Close and the tab bar still in reach.
+// Close, Back, Escape, a tap beside the photo or any tab gets out. The link keeps its
+// href, so ctrl/middle-click still opens the image itself in a new browser tab.
+(function () {
+  let box = null, opener = null, scrollMode = 'auto';
+  const isOpen = () => !!box && !box.hidden;
+  function build() {
+    box = document.createElement('div');
+    box.className = 'bb-viewer'; box.id = 'bbViewer'; box.hidden = true;
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Bluebottle report photo');
+    box.innerHTML = '<button type="button" class="bb-viewer-x">&times; Close</button>' +
+      '<img alt=""><div class="bb-viewer-cap"></div>';
+    box.addEventListener('click', e => { if (e.target.tagName !== 'IMG') close(); });
+    document.body.appendChild(box);
+  }
+  function hide() {
+    box.hidden = true;
+    box.querySelector('img').removeAttribute('src');
+    if (opener && opener.isConnected) { try { opener.focus({ preventScroll: true }); } catch (e) {} }
+    opener = null;
+  }
+  function close() {
+    if (!isOpen()) return;
+    hide();
+    if (history.state && history.state.bbPhoto) history.back();   // drop the entry open() added
+  }
+  function open(a) {
+    if (!box) build();
+    const thumb = a.querySelector('img'), img = box.querySelector('img');
+    img.src = a.href; img.alt = thumb ? thumb.alt : '';
+    box.querySelector('.bb-viewer-cap').textContent = (a.querySelector('.bb-shot-time') || {}).textContent || '';
+    opener = a;
+    box.hidden = false;
+    // Phone Back closes the photo rather than leaving the app. Scroll restoration is off
+    // meanwhile, or stepping back would undo the scroll of a tab tapped to get out.
+    if (!(history.state && history.state.bbPhoto)) {
+      try {
+        scrollMode = history.scrollRestoration || 'auto';
+        history.scrollRestoration = 'manual';
+        history.pushState({ bbPhoto: 1 }, '');
+      } catch (e) {}
+    }
+    box.querySelector('.bb-viewer-x').focus({ preventScroll: true });
+  }
+  window.addEventListener('popstate', () => {
+    if (isOpen()) hide();
+    try { history.scrollRestoration = scrollMode; } catch (e) {}
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  document.addEventListener('click', e => {
+    const t = e.target.closest ? e.target : null; if (!t) return;
+    const a = t.closest('#bbGallery .bb-shot');
+    if (a) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+      e.preventDefault(); open(a);
+    } else if (isOpen() && t.closest('#tabbar [role="tab"]')) close();
+  });
+})();
 
 // ── Push opt-in ──────────────────────────────────────────────────────────────
 // Every bluebottle report triggers a push, photo or not (sent by the push-bluebottle
