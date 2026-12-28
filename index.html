@@ -15378,17 +15378,10 @@ function renderSnapshot(h, wx) {
     var _barDesc = document.getElementById('wxBarDesc'); if (_barDesc) _barDesc.textContent = 'No data';
     var _feelsOff = document.querySelector('.wx-bar-feels'); if (_feelsOff) _feelsOff.style.visibility = 'hidden';
   }
-  // Sea temp — the Facebook community reading is the PREFERRED source and the only
-  // WW/Open-Meteo: the FB value set for the day stands until the pipeline overwrites it.
-  const seaTempEl = document.getElementById('seaTempVal');
-  const seaTempSlim = document.getElementById('seaTempValSlim');
-  if (seaTempEl || seaTempSlim) {
-    const st = window._communitySeaTemp;
-    const stTxt = (st != null && st > 1) ? st.toFixed(1) : '—';
-    if (seaTempEl)   seaTempEl.textContent   = stTxt;
-    if (seaTempSlim) seaTempSlim.textContent = stTxt;
-    setSeaPenguin(st);
-  }
+  // Sea temp: through the one resolver. This used to write the community reading here
+  // whatever its age, so every redraw put a weeks-old number back over the satellite
+  // figure, under the satellite label (28 Dec 2026).
+  paintSeaTemp();
 
   // Conditions bar
   // No wind for the hour (long-range outlook rows): say so. Math.round(null) is 0,
@@ -25901,7 +25894,8 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     } catch (e) {}
     var rhNorm = STORM_CLIMO.rhNormPct ? STORM_CLIMO.rhNormPct[m] : null;
     var rhAnom = (rhNow != null && rhNorm != null) ? rhNow - rhNorm : null;
-    var sea = (window._communitySeaTemp != null) ? window._communitySeaTemp : null;
+    var _seaR = resolveSeaTemp();   // same resolver as the tile, never a stale community reading
+    var sea = _seaR ? _seaR.c : null;
     var seaAnom = (sea != null && STORM_CLIMO.sstNormC[m] != null) ? sea - STORM_CLIMO.sstNormC[m] : null;
     var rainNorm = STORM_CLIMO.rainWkNormMm ? STORM_CLIMO.rainWkNormMm[m] : null;
     var rainRatio = (_rainWk != null && rainNorm > 0) ? _rainWk / rainNorm : null;
