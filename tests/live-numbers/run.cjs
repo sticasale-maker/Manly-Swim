@@ -19,10 +19,10 @@ const URL_ = 'https://app.viz.net.au/Manly-Swim/';
 // Each runs in the page, in this order, and every number is read after each one.
 const REDRAWS = [
   ['first paint', () => generateBannerSummaryLocal()],
-  ['hour redrawn', () => renderSnapshot(_matrix[_sliderIdx], null)],
-  ['hour changed', () => { _sliderIdx += 3; renderSnapshot(_matrix[_sliderIdx], null); }],
+  ['hour redrawn', () => renderSnapshot(_matrix[_sliderIdx], wxLookup(_matrix[_sliderIdx].dateTime))],
+  ['hour changed', () => { _sliderIdx += 3; renderSnapshot(_matrix[_sliderIdx], wxLookup(_matrix[_sliderIdx].dateTime)); }],
   ['number re-fetched', null],
-  ['hour redrawn after re-fetch', () => renderSnapshot(_matrix[_sliderIdx], null)],
+  ['hour redrawn after re-fetch', () => renderSnapshot(_matrix[_sliderIdx], wxLookup(_matrix[_sliderIdx].dateTime))],
 ];
 
 async function openApp(browser, testCase) {

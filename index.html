@@ -12013,7 +12013,7 @@ function mergeOMarineMatrix(matrix, omData) {
 // =============================================================================
 // FETCH OPEN-METEO WEATHER (temp, wind chill, cloud, rain, sunrise/sunset)
 // =============================================================================
-const OM_WX_CACHE_KEY = 'swim_omwx_cache_v6';   // v6: bomRain (27 Dec 2026); v5: adds precipitation + uv_index (On the sand, 12 Oct 2026); v4 added relative_humidity_2m
+const OM_WX_CACHE_KEY = 'swim_omwx_cache_v7';   // v7: feelsHum (29 Dec 2026); v6: bomRain (27 Dec 2026); v5: adds precipitation + uv_index (On the sand, 12 Oct 2026); v4 added relative_humidity_2m
 const OM_WX_CACHE_TTL = 6 * 60 * 60 * 1000; // 6 hours (matches marine — weather changes slowly; halves live API hits)
 
 // Stripped-down request: just the variables the temp / feels-like / sun cards
@@ -12026,6 +12026,54 @@ const OM_WEATHER_CORE_URL = `${OM_WEATHER_PROXY}`
   + `&daily=sunrise,sunset`
   + `&current=temperature_2m,apparent_temperature,wind_speed_10m,wind_direction_10m`
   + `&forecast_days=7&wind_speed_unit=kmh&timezone=Australia%2FSydney`;
+
+// WHY IT FEELS LIKE THAT (29 Dec 2026, owner). Open-Meteo's feels-like is Steadman's
+// apparent temperature: air + 0.348 x vapour pressure - 0.70 x wind (m/s, at body height)
+// + sun - 4.25. So humidity was always in it, and the figure splits exactly into what
+// humidity, wind and sun each do. The 4.25 belongs with humidity: it is the moisture of
+// ordinary air, so dry air takes degrees off. FEELS_PER_KMH is the wind term for a wind
+// forecast at 10 m, fitted on night hours (no sun): within 0.13 C over 7 days.
+const FEELS_PER_KMH = 0.525 / 3.6;
+function feelsHumidity(tempC, rh) {
+  if (!Number.isFinite(tempC) || !Number.isFinite(rh)) return null;
+  return 0.348 * (rh / 100) * 6.105 * Math.exp(17.27 * tempC / (237.7 + tempC)) - 4.25;
+}
+// Feels-like for one hour, with the wind the app shows (h.windKmh) in place of Open-Meteo's
+// own, which ran up to 13 km/h lighter at Manly and read up to 2 C too warm. Every surface
+// showing an hour's feels-like reads this, so the number and its reasons agree.
+//   c    the feels-like, or null
+//   why  [{ what, deg }] in whole degrees that add up to the gap between the two rounded
+//        temperatures on screen; null when a piece is missing (never guessed)
+function airFeels(wx, windKmh) {
+  if (!wx || !Number.isFinite(wx.feelsLike)) return { c: null, why: null };
+  if (!Number.isFinite(windKmh) || !Number.isFinite(wx.windKmh)) return { c: wx.feelsLike, why: null };
+  const c = wx.feelsLike - FEELS_PER_KMH * (windKmh - wx.windKmh);
+  if (!Number.isFinite(wx.temp) || !Number.isFinite(wx.feelsHum)) return { c, why: null };
+  const wind = -FEELS_PER_KMH * windKmh;
+  let hum = wx.feelsHum, sun = c - wx.temp - hum - wind;
+  if (sun < 0.3) { hum += sun; sun = 0; }   // rounding noise, not sunshine
+  const why = [
+    { what: 'humidity ' + Math.round(wx.humidity) + '%', raw: hum },
+    { what: 'wind ' + Math.round(windKmh) + ' km/h', raw: wind },
+  ];
+  if (sun) why.push({ what: 'sun', raw: sun });
+  why.forEach(p => { p.deg = Math.round(p.raw); });
+  // Rounded pieces can miss the rounded gap by a degree: move the piece it costs least.
+  let miss = Math.round(c) - Math.round(wx.temp) - why.reduce((a, p) => a + p.deg, 0);
+  while (miss) {
+    const step = Math.sign(miss);
+    why.reduce((a, p) => (p.raw - p.deg) * step > (a.raw - a.deg) * step ? p : a).deg += step;
+    miss -= step;
+  }
+  return { c, why: why.map(p => ({ what: p.what, deg: p.deg })) };
+}
+// "feels 31°: humidity 76% adds 5°, wind 28 km/h takes off 4°, sun adds 2°"
+function airFeelsText(f) {
+  if (!f || f.c == null) return '';
+  const bits = (f.why || []).filter(p => p.deg)
+    .map(p => p.what + (p.deg > 0 ? ' adds ' : ' takes off ') + Math.abs(p.deg) + '°');
+  return 'feels ' + Math.round(f.c) + '°' + (bits.length ? ': ' + bits.join(', ') : '');
+}
 
 function parseOMWeather(j) {
   // Current conditions
@@ -12060,6 +12108,7 @@ function parseOMWeather(j) {
     Object.entries(hKeys).forEach(([key, field]) => {
       hourly[dt][key] = j.hourly?.[field]?.[i] ?? null;
     });
+    hourly[dt].feelsHum = feelsHumidity(hourly[dt].temp, hourly[dt].humidity);
   });
   // Daily sunrise/sunset
   const dTimes = j.daily?.time || [];
@@ -14153,11 +14202,12 @@ function renderSandBoard(h, wx) {
 
   // AIR: the hour's temperature and feels-like; the day's top against the month's normal.
   var hasAir = !!(wx && wx.temp != null);
+  var feels = airFeels(wx, h.windKmh);
   sandBlock('sandAir', hasAir);
   var airPic = document.getElementById('sandAirPic');
   if (hasAir) {
     sandText('sandAirVal', Math.round(wx.temp) + '°C');
-    sandText('sandAirDetail', wx.feelsLike != null ? 'feels ' + Math.round(wx.feelsLike) + '°' : '');
+    sandText('sandAirDetail', airFeelsText(feels));
     var top = null;
     Object.keys(_wxMatrix).forEach(function (k) {
       if (k.substring(0, 10) === date && _wxMatrix[k] && _wxMatrix[k].temp != null) top = top == null ? _wxMatrix[k].temp : Math.max(top, _wxMatrix[k].temp);
@@ -14277,10 +14327,10 @@ function renderSandBoard(h, wx) {
     sandDot('sandSunDot', null);
   }
   sandText('sandSrc', !wx ? '' : wx.src === 'bom'
-    ? 'Forecast: Bureau of Meteorology, via WillyWeather. Feels-like and rain amounts: Open-Meteo.'
+    ? 'Forecast: Bureau of Meteorology, via WillyWeather. Humidity, sun warmth and rain amounts: Open-Meteo.'
     : 'Forecast: Open-Meteo.');
   paintSandScene(h, wx, {
-    temp: hasAir ? (wx.feelsLike != null ? wx.feelsLike : wx.temp) : null,
+    temp: hasAir ? (feels.c != null ? feels.c : wx.temp) : null,
     wind: hasWind ? h.windKmh : null, windDir: hasWind ? h.windDir : null,
     rain: hasRain ? band : null, rainPic: hasRain ? picBand : null,
     cloud: (wx && wx.cloud != null) ? wx.cloud : null,
@@ -15422,7 +15472,8 @@ function renderSnapshot(h, wx) {
     const _night = isNightSlot(h.dateTime, _wxDaily[h.dateTime.substring(0, 10)]);
     const wxInfo = wxCodeInfo(wx.wxCode ?? 0, _night);
     document.getElementById('wxTemp').textContent    = wx.temp != null ? Math.round(wx.temp) : '—';
-    document.getElementById('wxFeels').textContent   = wx.feelsLike != null ? Math.round(wx.feelsLike) : '—';
+    const _feelsC = airFeels(wx, h.windKmh).c;
+    document.getElementById('wxFeels').textContent   = _feelsC != null ? Math.round(_feelsC) : '—';
     // (wind removed from the strip — the Oceanside card is the single wind readout)
     document.getElementById('wxCloud').textContent   = wx.cloud != null ? Math.round(wx.cloud) : '—';
     document.getElementById('wxRain').textContent    = wx.rainProb != null ? Math.round(wx.rainProb) : '—';
@@ -15440,7 +15491,7 @@ function renderSnapshot(h, wx) {
       document.getElementById('wxBarDesc').style.fontSize = b.desc.length > 13 ? 'clamp(12px, 3.8vw, 17px)' : '';
       var _feelsWrap = document.querySelector('.wx-bar-feels'); if (_feelsWrap) _feelsWrap.style.visibility = '';
       document.getElementById('wxBarFeels').textContent =
-        wx.feelsLike != null ? Math.round(wx.feelsLike) + '°' : '—';
+        _feelsC != null ? Math.round(_feelsC) + '°' : '—';
     }
   } else {
     // No weather for this hour (past Open-Meteo's 7 days): blank it rather than leave
@@ -21132,7 +21183,10 @@ function getBannerWxRows(targetDay) {
   const targetDate = targetDay === 'tomorrow' ? tomorrowStr : todayStr;
   return Object.entries(_wxMatrix)
     .filter(([dt]) => dt.startsWith(targetDate))
-    .map(([,v]) => v);
+    .map(([dt, v]) => {
+      const row = _matrix.find(r => String(r.dateTime).replace(' ', 'T').startsWith(dt));
+      return { ...v, feelsLike: airFeels(v, row && row.windKmh).c };
+    });
 }
 
 // Random phrase picker
@@ -21853,6 +21907,7 @@ async function generateBannerSummaryLocal() {
       const row = scoredRows[Math.max(0, Math.min(scoredRows.length - 1, base + offset))];
       if (!row) return null;
       const wx = (typeof wxLookup === 'function') ? wxLookup(row.dateTime) : null;
+      const feels = airFeels(wx, row.windKmh).c;
       const t = wx && wx.temp != null ? Math.round(Number(wx.temp)) : null;
       const w = row.windKmh != null ? Math.round(Number(row.windKmh)) : null;
       if (t == null && w == null) return null;
@@ -21862,15 +21917,15 @@ async function generateBannerSummaryLocal() {
         // The hourly rows call it feelsLike, not feels. Reading the wrong key sent
         // arrival.feelsLike: null every time, and the model reached for the
         // day-average feelsLike instead and attributed it to 07:00.
-        feelsLike: (wx && wx.feelsLike != null) ? Math.round(Number(wx.feelsLike)) : null,
+        feelsLike: feels != null ? Math.round(feels) : null,
         // Marco, 20 Aug 2026: say what it FEELS like only when that diverges from
         // the thermometer by more than 3 degrees. The threshold is decided here,
         // not by the model, and off the UNROUNDED pair - rounding both first turns
         // a real 3.8 gap (10.4 air, 6.6 feels) into 3 and drops exactly the
         // morning the rule exists for. Fires on roughly one morning in five
         // (9 of 42 sampled 07:00/08:00 hours, 6-26 Aug).
-        feelsMatters: (wx && wx.temp != null && wx.feelsLike != null)
-          ? Math.abs(Number(wx.feelsLike) - Number(wx.temp)) > 3 : false,
+        feelsMatters: (wx && wx.temp != null && feels != null)
+          ? Math.abs(feels - Number(wx.temp)) > 3 : false,
         // Humidity is deliberately NOT for the arrival sentence. apparent_temperature
         // already folds humidity and wind in, and across three weeks of 07:00 data the
         // DRY mornings (66-80%) are precisely the ones carrying the -3 to -4 feels-like

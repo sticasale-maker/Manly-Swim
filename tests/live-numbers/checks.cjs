@@ -94,6 +94,31 @@ module.exports = {
       }),
     },
     {
+      // Air 27, humidity 76%, app wind 28 km/h where Open-Meteo had 18, and 2 degrees of sun.
+      // Vapour pressure 35.5 x 0.76 = 27.0 hPa: humidity 0.348 x 27.0 - 4.25 = +5.1.
+      // Wind 28 x 0.146 = -4.1. Feels 27 + 5.1 - 4.1 + 2 = 30.0. Open-Meteo's own: 31.5.
+      name: 'Feels-like and its reasons',
+      cases: [
+        { title: 'app wind stronger than Open-Meteo wind', rows: { windKmh: 28 },
+          expect: { row: 'feels 30°: humidity 76% adds 5°, wind 28 km/h takes off 4°, sun adds 2°', bar: '30°', strip: '30' } },
+        { title: 'no wind forecast', rows: { windKmh: null },
+          expect: { row: 'feels 31°', bar: '31°', strip: '31' } },
+      ],
+      refresh: () => {
+        const time = _matrix.map((r) => r.dateTime.replace(' ', 'T').slice(0, 16));
+        const all = (v) => time.map(() => v);
+        _wxMatrix = parseOMWeather({ hourly: { time, temperature_2m: all(27), relative_humidity_2m: all(76),
+          apparent_temperature: all(31.45), wind_speed_10m: all(18) } }).hourly;
+        const h = _matrix[_sliderIdx];
+        renderSnapshot(h, wxLookup(h.dateTime));
+      },
+      read: () => ({
+        row: document.getElementById('sandAirDetail').textContent,
+        bar: document.getElementById('wxBarFeels').textContent,
+        strip: document.getElementById('wxFeels').textContent,
+      }),
+    },
+    {
       name: 'Oceanside swell',
       cases: [
         { title: 'hour between two 3-hourly WillyWeather hours', expect: { height: '1.5', period: '11s period' } },
