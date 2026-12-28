@@ -67,6 +67,9 @@ function putForecast(extra) {
       const page = await openApp(browser, c);
       const fail = (step, why) => failures.push(`${check.name}, ${c.title}, ${step}: ${why}`);
       try {
+        await page.evaluate((saved) => {
+          for (const k in saved) localStorage.setItem(k, JSON.stringify(saved[k]));
+        }, c.saved || {});
         await page.evaluate(putForecast, c.rows || {});
         if (check.refresh) await page.evaluate(check.refresh);
         for (const [step, act] of REDRAWS) {
