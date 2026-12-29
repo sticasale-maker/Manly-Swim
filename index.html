@@ -20437,7 +20437,20 @@ let _bannerGenerated = false;
 // for days in a phone's background, so the summary must not outlive its own TODAY.
 let _bannerFor = '';
 let _bannerSeq = 0;               // newest generateBannerSummary run; an older Worker reply is dropped
-function bannerForNow() { return localDateStr(new Date()) + ' ' + getBannerTimeContext(); }
+// The hour a summary is written for; see REF_HOUR in generateBannerSummaryLocal.
+function refHourForDay(dayStr) {
+  const dow = new Date(String(dayStr) + 'T00:00:00').getDay();   // 0 Sun .. 6 Sat
+  if (!isFinite(dow)) return 8;            // unparseable day: the safer, later hour
+  return (dow === 0 || dow === 6) ? 8 : 7;
+}
+function oracleHour(dayStr, ctx) {
+  const swim = refHourForDay(dayStr), now = new Date().getHours();
+  return ctx === 'today' && now > swim + 1 ? now : swim;
+}
+function bannerForNow() {
+  const day = localDateStr(new Date()), ctx = getBannerTimeContext();
+  return day + ' ' + ctx + (ctx === 'today' ? ' ' + oracleHour(day, ctx) : '');
+}
 function bannerOutdated() { return !!_bannerFor && _bannerFor !== bannerForNow(); }
 // True while the banner on screen was written from a saved forecast because no load
 // had got through yet (loadAndRender's catch). The first load that succeeds rewrites it.
@@ -21520,12 +21533,11 @@ async function generateBannerSummaryLocal() {
   //
   // Keyed on the day being SUMMARISED, not today: a Friday evening reading
   // TOMORROW must use Saturday's timetable, not Friday's.
-  function refHourForDay(dayStr) {
-    const dow = new Date(String(dayStr) + 'T00:00:00').getDay();   // 0 Sun .. 6 Sat
-    if (!isFinite(dow)) return 8;            // unparseable day: the safer, later hour
-    return (dow === 0 || dow === 6) ? 8 : 7;
-  }
-  const REF_HOUR = refHourForDay(rows.length ? String(rows[0].dateTime).slice(0, 10) : '');
+  //
+  // Once that swim is over (09:00, or 10:00 at the weekend) TODAY describes the hour we
+  // are in, until the afternoon summary takes over at midday (30 Dec 2026). It used to
+  // hold on to 07:00: by 10 am it disagreed with the dials on 28 of 59 mornings.
+  const REF_HOUR = oracleHour(rows.length ? String(rows[0].dateTime).slice(0, 10) : '', timeCtx);
   const _refRow = scored.find(r => parseInt(String(r.dateTime).substring(11, 13), 10) === REF_HOUR);
   // No REF_HOUR row in the window (rest-of-today, or a short/backfilled day) → the
   // first hour the window does cover, which is the nearest thing to 'now'. Only if
@@ -22235,6 +22247,7 @@ async function generateBannerSummaryLocal() {
     }
   }
 
+  afterText = afterText.replace(/ {2,}/g, ' ').trim();
   _bannerWaterBase = waterText;
   document.getElementById('banner-wx-text').innerHTML    = emphasise(wxText);
   document.getElementById('banner-water-text').innerHTML = emphasise(appendCommunity(waterText));
