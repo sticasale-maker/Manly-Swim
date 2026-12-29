@@ -75,7 +75,7 @@ box-shadow:0 2px 8px rgba(0,0,0,.2);display:flex;align-items:center;justify-cont
 </head>
 <body>
 <h1>Pink Dawn Workbench</h1>
-<div class="sub" id="sub">Manly · Open-Meteo cloud layers · forecast v3, with v4, v5 and v6 on test · v6 also from the satellite on past mornings · not production</div>
+<div class="sub" id="sub">Manly · Open-Meteo cloud layers · dawn forecast v6, with v3, v4 and v5 beside it · 55 or more = worth a look · v6 also from the satellite on past mornings · not production</div>
 <div id="ptr" aria-hidden="true"><span>↓</span></div>
 <div class="hero" id="hero" aria-live="polite"></div>
 <div class="modes" role="tablist" aria-label="Dawn or dusk"><button id="mDawn" class="on" role="tab" aria-selected="true">Dawn</button><button id="mDusk" role="tab" aria-selected="false">Dusk</button></div>
@@ -263,7 +263,7 @@ async function run(){
     const i=loc.time.indexOf(key); if(i<0) return;
     const r=score(loc,ray,i);
     // a low score under a clear low sky is still a faint band at the horizon (all 5 clear mornings by 8 Dec were rated 1)
-    const labelAt=(v,lo)=>v>=CFG.likely?['Likely','L']:v>=CFG.possible?['Possible','P']:lo<0.3?['Faint glow','F']:['Unlikely','U'];
+    const labelAt=(v,lo)=>v>=CFG.likely?['Worth a look','L']:lo<0.3?['Faint glow','F']:['Unlikely','U'];
     const label=v=>labelAt(v,r.lo);
     const lab3=label(r.s3), lab4=r.s4==null?null:label(r.s4), lab5=r.s5==null?null:label(r.s5), lab6f=r.s6==null?null:label(r.s6);   // v3 is the headline (owner, 8 Dec 2026); v1/v2 only in the CSV
     // Airport layers only exist for mornings already gone, and the source keeps about 7 days.
@@ -274,6 +274,9 @@ async function run(){
     // Observed: measured from the Manly Beach cam by the daily check. Grey when absent.
     const o=obsAll&&obsAll[d];
     const isPast=new Date(sr)<today;
+    // Past mornings (owner, 30 Dec 2026, scorecard recommendation 7): the forecast scores are rebuilt from the latest
+    // model run, after the event, so they look better than the forecast issued the day before did.
+    const AFT=isPast?'after the event (rebuilt from the latest model run): ':'';
     const fp=o?famPeaks(o.series):null;
     // One observed bar (owner, 28 Nov 2026: prefers it to the three components): total colour peak.
     const obsBar=!isPast?'':o&&o.colour_peak!==''&&o.colour_peak!=null
@@ -303,8 +306,8 @@ async function run(){
     const hasPre=!!sat&&sat.pre_v6!==''&&sat.pre_v6!=null;
     const syd=u=>u?new Date(u.replace(' ','T')+':00Z').toLocaleTimeString('en-AU',{timeZone:'Australia/Sydney',hour:'2-digit',minute:'2-digit',hour12:false}):'';
     const lab6=sat?labelAt(sat.sat_v6,sat.over_low/100):null;
-    const satBars=!isPast?'':!sat?'<span>satellite v6</span><div class="bar na"></div><b class="na">–</b>'
-      :'<span>satellite v6</span><div class="bar"><i style="width:'+sat.sat_v6+'%"></i></div><b title="Himawari scan at '+syd(sat.scan_utc)+'">'+sat.sat_v6+'</b>'
+    const satBars=!isPast?'':!sat?'<span>sat v6 observed</span><div class="bar na"></div><b class="na">–</b>'
+      :'<span>sat v6 observed</span><div class="bar"><i style="width:'+sat.sat_v6+'%"></i></div><b title="Himawari scan at '+syd(sat.scan_utc)+', during the colour: an observation, not a forecast">'+sat.sat_v6+'</b>'
         +(hasPre?'<span>v6 −50 min</span><div class="bar"><i style="width:'+sat.pre_v6+'%"></i></div><b title="Himawari scan at '+syd(sat.pre_scan_utc)+', about 40 min before the colour">'+sat.pre_v6+'</b>'
           :'<span>v6 −50 min</span><div class="bar na"></div><b class="na">–</b>');
     const satDet=!isPast?'':!sat?'<div class="det na">v6: satellite cloud not logged for this morning</div>'
@@ -321,9 +324,9 @@ async function run(){
     const modelDet=ms.length>1?'<div class="det">models: '+ms.map(x=>'<span style="color:'+x.col+'">●</span> '+x.name+' '+x.v).join(' · ')+' · spread '+spread+'</div>'
       :'<div class="det na">model spread not available</div>';
     ROWS.push({date:d,sunrise:sr.slice(11),...r,obs:o?o.colour_peak:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:'',models:ms,spread,sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:''});
-    (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunrise '+sr.slice(11)+'</span><span><span class="badge '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky">'+lab3[0]+' '+r.s3+'</span>'+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="v6 on the satellite cloud at dawn; on test since 9 Dec">v6 sat '+lab6[0]+' '+sat.sat_v6+'</span>'
-      :lab6f?' <span class="badge v2 '+lab6f[1]+'" title="v6 on the forecast cloud; on test since 10 Dec">v6 '+lab6f[0]+' '+r.s6+'</span>':'')+'</span></div>'
+    (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunrise '+sr.slice(11)+'</span><span>'+(lab6f?'<span class="badge '+lab6f[1]+'" title="'+AFT+'forecast v6: the headline dawn forecast since 30 Dec 2026">v6 '+lab6f[0]+' '+r.s6+'</span> <span class="badge v2 '+lab3[1]+'" title="'+AFT+'forecast v3: mid/high cover x clear low sky">v3 '+lab3[0]+' '+r.s3+'</span>':'<span class="badge '+lab3[1]+'" title="'+AFT+'forecast v3: mid/high cover x clear low sky">v3 '+lab3[0]+' '+r.s3+'</span>')+(lab4?' <span class="badge v2 '+lab4[1]+'" title="v4: v3 x humidity at 3 km; on test since 8 Dec">v4 '+lab4[0]+' '+r.s4+'</span>':'')+(lab5?' <span class="badge v2 '+lab5[1]+'" title="v5: cover overhead or 100 km east, x clear low, x (1 - mid cloud 200-400 km out); on test since 9 Dec">v5 '+lab5[0]+' '+r.s5+'</span>':'')+(lab6?' <span class="badge v2 '+lab6[1]+'" title="observed, not a forecast: v6 on the satellite cloud at dawn, during the colour">sat observed '+lab6[0]+' '+sat.sat_v6+'</span>':'')+'</span></div>'
       +dawnWhen(sr.slice(11))
+      +(isPast?PAST_NOTE:'')
       +comfortSlot('dawn',d,sr.slice(11),!isPast&&Math.max(r.s3||0,r.s6||0)>=CFG.possible)
       +strip
       +'<div class="bars"><span>forecast v3</span><div class="bar"><i style="width:'+r.s3+'%"></i></div><b>'+r.s3+'</b>'+(r.s4==null?'':'<span>forecast v4</span><div class="bar"><i style="width:'+r.s4+'%"></i></div><b>'+r.s4+'</b>')+v5Bar+v6Bar+modelBar+satBars+obsBar+pinkBar+'</div>'
@@ -368,21 +371,26 @@ async function loadDusk(){try{const r=await fetch(DUSK_URL,{cache:'no-store'});r
 const NOWCAST_URL='https://app.viz.net.au/pink-dawn-data/nowcast.json';
 let NOWCAST=null;
 async function loadNowcast(){try{const r=await fetch(NOWCAST_URL+'?t='+Date.now(),{cache:'no-store'});NOWCAST=r.ok?await r.json():null}catch(e){NOWCAST=null}return NOWCAST}
+// Labels (owner, 30 Dec 2026, scorecard recommendations 2 and 3): one flag, "Worth a look" at >= 55, no "Possible" band;
+// the 30 Dec scorecard found >= 55 right about half the time, so "Likely" oversold it. nowcast.json still carries the
+// old names, so newLab maps them: Likely -> Worth a look, Possible -> Faint glow or Unlikely by low cloud over Manly.
+const newLab=(l,lo)=>l==='Likely'?'Worth a look':l==='Possible'?(lo<30?'Faint glow':'Unlikely'):l;
 function nowcastVerdict(n,fc){   // fc = the forecast label the tile or card shows
-  const rank={Likely:3,Possible:2,'Faint glow':1,Unlikely:0}, a=rank[n.label_v7], b=rank[fc];
-  return b==null?n.label_v7:a===b?'confirms '+n.label_v7:a>b?'up to '+n.label_v7:'down to '+n.label_v7;
+  const l7=newLab(n.label_v7,n.over_low), rank={'Worth a look':2,'Faint glow':1,Unlikely:0}, a=rank[l7], b=rank[fc];
+  return b==null?l7:a===b?'confirms '+l7:a>b?'up to '+l7:'down to '+l7;
 }
 function nowcastBlock(n,fcLab){
   const tr=(n.checks||[]).map(c=>c.scan_local+' <b>'+c.sat_v7+'</b>').join(' → ');
-  return '<div class="nowc"><b>Satellite check</b> on the '+n.scan_local+' scan: <b>'+nowcastVerdict(n,fcLab)+' '+n.sat_v7+'</b> (v7 test; v6 '+n.sat_v6+' '+n.label_v6+')'
+  return '<div class="nowc"><b>Satellite check</b> on the '+n.scan_local+' scan: <b>'+nowcastVerdict(n,fcLab)+' '+n.sat_v7+'</b> (v7 test; v6 '+n.sat_v6+' '+newLab(n.label_v6,n.over_low)+')'
     +'<br>thickest cloud bank 100-400 km inland '+n.thick_max+'% (average '+n.thick+'%) · low cloud over Manly '+n.over_low+'% · cloud to light '+n.screen+'%'
     +(n.checks&&n.checks.length>1?'<br><span class="tr">v7 this evening: '+tr+'</span>':'')
     +'<br><span class="tr">updated every 10 min from 3 h to 50 min before sunset; the last scans before sunset can\'t be read</span></div>';
 }
 const pct=x=>x==null?'':Math.round(x*100);
+const PAST_NOTE='<div class="det">Past: forecast scores rebuilt from the latest model run, after the event (the forecast issued beforehand did worse); satellite scores are observed, not forecast</div>';
 const sydTime=u=>u?new Date(u.replace(' ','T')+':00Z').toLocaleTimeString('en-AU',{timeZone:'Australia/Sydney',hour:'2-digit',minute:'2-digit',hour12:false}):'';
 const fromSunset=m=>m===''||m==null?'':+m===0?'sunset':(m>0?'+':'−')+Math.abs(m)+' min';
-const duskLabel=(v,lo)=>v>=CFG.likely?['Likely','L']:v>=CFG.possible?['Possible','P']:lo<0.3?['Faint glow','F']:['Unlikely','U'];
+const duskLabel=(v,lo)=>v>=CFG.likely?['Worth a look','L']:lo<0.3?['Faint glow','F']:['Unlikely','U'];
 // v3 and v6 at hour i, the same as dusk_score.mjs. null when Manly's cloud is missing; s6 null (grey) when the cloud
 // out to sea or inland is missing, never scored as clear.
 function duskScore(res,i){
@@ -442,8 +450,8 @@ async function runDusk(){
     const sat=o&&o.sat&&o.sat.sat_v6!==''&&o.sat.sat_v6!=null?o.sat:null;
     const hasPre=!!sat&&sat.pre_v6!==''&&sat.pre_v6!=null;
     const lab6s=sat?duskLabel(sat.sat_v6,sat.over_low/100):null;
-    const satBars=!isPast?'':!sat?'<span>satellite v6</span><div class="bar na"></div><b class="na">–</b>'
-      :'<span>satellite v6</span><div class="bar"><i style="width:'+sat.sat_v6+'%"></i></div><b title="Himawari scan at '+sydTime(sat.scan_utc)+', after sunset">'+sat.sat_v6+'</b>'
+    const satBars=!isPast?'':!sat?'<span>sat v6 observed</span><div class="bar na"></div><b class="na">–</b>'
+      :'<span>sat v6 observed</span><div class="bar"><i style="width:'+sat.sat_v6+'%"></i></div><b title="Himawari scan at '+sydTime(sat.scan_utc)+', after sunset: an observation, not a forecast">'+sat.sat_v6+'</b>'
         +(hasPre?'<span>v6 −70 min</span><div class="bar"><i style="width:'+sat.pre_v6+'%"></i></div><b title="Himawari scan at '+sydTime(sat.pre_scan_utc)+', about 70 min before sunset">'+sat.pre_v6+'</b>'
           :'<span>v6 −70 min</span><div class="bar na"></div><b class="na">–</b>');
     const hasV7=!!sat&&sat.sat_v7!==''&&sat.sat_v7!=null;
@@ -474,10 +482,11 @@ async function runDusk(){
       :'<div class="det na">Sydney Airport: '+(metar?'no report near sunset':'not available')+'</div>';
     DUSK_ROWS.push({date:d,sunset:ss.slice(11),...r,soft:hasSoft?o.soft_pink_peak:'',softMin:hasSoft?o.soft_pink_min:'',sat_v6:sat?sat.sat_v6:'',pre_v6:hasPre?sat.pre_v6:'',sat_v7:hasV7?sat.sat_v7:'',metar_time:mx?mx.time:'',metar_cloud:mx?mx.code:''});
     (isPast?PAST:NEXT).push('<div class="card"><div class="row"><span class="date">'+withDay(d)+' · sunset '+ss.slice(11)+'</span><span>'
-      +(lab6?'<span class="badge '+lab6[1]+'" title="forecast v6: cover over Manly or out to sea, x clear low, x (1 - cloud inland); on test since 10 Dec">v6 '+lab6[0]+' '+r.s6+'</span> ':'')
-      +'<span class="badge v2 '+lab3[1]+'" title="forecast v3: mid/high cover x clear low sky, as at dawn; on test since 10 Dec">v3 '+lab3[0]+' '+r.s3+'</span>'
-      +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="v6 on the satellite cloud just after sunset">v6 sat '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+(lab7s?' <span class="badge v2 '+lab7s[1]+'" title="v7 on the satellite: worst inland zone instead of the average; on test since 18 Dec">v7 sat '+lab7s[0]+' '+sat.sat_v7+'</span>':'')+'</span></div>'
+      +(lab6?'<span class="badge '+lab6[1]+'" title="'+(isPast?'after the event (rebuilt from the latest model run): ':'')+'forecast v6: cover over Manly or out to sea, x clear low, x (1 - cloud inland); on test since 10 Dec">v6 '+lab6[0]+' '+r.s6+'</span> ':'')
+      +'<span class="badge v2 '+lab3[1]+'" title="'+(isPast?'after the event (rebuilt from the latest model run): ':'')+'forecast v3: mid/high cover x clear low sky, as at dawn; on test since 10 Dec">v3 '+lab3[0]+' '+r.s3+'</span>'
+      +(lab6s?' <span class="badge v2 '+lab6s[1]+'" title="observed, not a forecast: v6 on the satellite cloud just after sunset">sat observed '+lab6s[0]+' '+sat.sat_v6+'</span>':'')+(lab7s?' <span class="badge v2 '+lab7s[1]+'" title="observed, not a forecast: v7 on the satellite cloud just after sunset, worst inland zone instead of the average; on test since 18 Dec">v7 observed '+lab7s[0]+' '+sat.sat_v7+'</span>':'')+'</span></div>'
       +duskWhen(ss.slice(11))
+      +(isPast?PAST_NOTE:'')
       +comfortSlot('dusk',d,ss.slice(11),!isPast&&Math.max(r.s3||0,r.s6||0)>=CFG.possible)
       +(NOWCAST&&NOWCAST.date===d&&!(sat&&isPast)?nowcastBlock(NOWCAST,duskLabel(Math.max(r.s3||0,r.s6==null?0:r.s6),r.lo)[0]):'')
       +strip
@@ -507,14 +516,14 @@ function setMode(m){
 document.getElementById('mDawn').onclick=()=>setMode('dawn');
 document.getElementById('mDusk').onclick=()=>setMode('dusk');
 // ---- TOP PANEL (owner, 15 Dec 2026): the next pink dawn and sunset, big, for opening on the phone. Reads ROWS and
-// DUSK_ROWS only (no second scoring). Likely = v3 or v6 >= 55, the rule the email alerts use; else the next Possible
-// (>= 30) as "a chance"; else a grey tile. Only events still ahead count.
+// DUSK_ROWS only (no second scoring). Worth a look (owner, 30 Dec 2026) = dawn forecast v6 >= 55 (v3 when v6 is missing;
+// the scorecard's best day-before dawn forecast), dusk v3 or v6 >= 55; else a grey tile. Only events still ahead count.
 const HERO={dawn:null,dusk:null};
 function heroPick(rows,kind){
-  const now=new Date(), best=r=>Math.max(r.s3==null?0:r.s3,r.s6==null?0:r.s6);
+  const now=new Date(), best=kind==='dawn'?r=>(r.s6==null?(r.s3==null?0:r.s3):r.s6):r=>Math.max(r.s3==null?0:r.s3,r.s6==null?0:r.s6);
   const fut=rows.filter(r=>r[kind==='dawn'?'sunrise':'sunset']&&new Date(r.date+'T'+r[kind==='dawn'?'sunrise':'sunset']+':00')>now);
-  const likely=fut.find(r=>best(r)>=CFG.likely), possible=fut.find(r=>best(r)>=CFG.possible);
-  return {row:likely||possible||null, likely:!!likely, score:likely?best(likely):possible?best(possible):null};
+  const likely=fut.find(r=>best(r)>=CFG.likely);
+  return {row:likely||null, likely:!!likely, score:likely?best(likely):null};
 }
 function heroDay(d){
   const syd=x=>x.toLocaleDateString('en-CA',{timeZone:'Australia/Sydney'});
@@ -527,9 +536,9 @@ function heroTile(kind){
   const st=HERO[kind], name=kind==='dawn'?'dawn':'sunset';
   if(st===null)return '<div class="ht none"><div class="k">Next pink '+name+'</div><div class="t">Loading…</div></div>';
   if(st==='err')return '<div class="ht none"><div class="k">Next pink '+name+'</div><div class="t">Forecast unavailable</div></div>';
-  if(!st.row)return '<div class="ht none"><div class="k">Next pink '+name+'</div><div class="d">None in the next 3 days</div><div class="m">no '+name+' forecast Possible or Likely</div></div>';
-  const r=st.row, lab=st.likely?'Likely':'Possible';
-  const k=(st.likely?'Next pink ':'Next chance of a pink ')+name;
+  if(!st.row)return '<div class="ht none"><div class="k">Next pink '+name+'</div><div class="d">None in the next 3 days</div><div class="m">no '+name+' forecast worth a look (55 or more)</div></div>';
+  const r=st.row, lab='Worth a look';
+  const k='Next pink '+name;
   if(kind==='dawn'){
     const sr=r.sunrise;
     return '<div class="ht dawn"><div class="k">'+k+'</div><div class="d">'+heroDay(r.date)+'</div><div class="t">'+hmAdd(sr,WIN.dawn[0])+'–'+hmAdd(sr,WIN.dawn[1])+'</div>'
@@ -543,7 +552,7 @@ function heroTile(kind){
 }
 // ---- COMFORT (owner, 17 Dec 2026): what it will feel like where people watch. Dawn from the beach at Manly; dusk from a
 // west-facing hill near Manly (coordinates below). Open-Meteo hourly, interpolated to the middle of the colour window. Shown only on
-// forecast cards rated Possible or Likely, and on the top tiles.
+// forecast cards scoring 30 or more, and on the top tiles.
 const SPOT={dawn:{name:'At the beach, Manly',lat:LAT,lon:LON},dusk:{name:'On a west-facing hill',lat:-33.7435,lon:151.3115}};
 let COMFORT=null;   // {dawn:hourly, dusk:hourly} once loaded, 'err' on failure
 async function loadComfort(){
