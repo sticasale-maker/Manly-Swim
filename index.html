@@ -8346,7 +8346,10 @@ const SITE_DEFAULTS = {
   seaGuardMinDeg: 90,
   surgeSouthSizeDiv:   22.5, // H²T that counts as one size unit (1.5 m 10 s)
   surgeSouthSizeMax:   2,    // size units at most
-  surgeSouthTideShift: 0.35, // m the tide window drops per metre of swell above 1.5 m. 0.175 → 0.35 (1 Dec 2026, owner): wall-cam replay over 63 hours, rank 0.68 → 0.74, big days 0.32 → 0.39; wash outlasted the tide on 9-10 Nov
+  // 0.35 → 0.5 (30 Dec 2026, DRAFT): replay over 60 usable wall-cam hours. Hours with heavy wash
+  // (abs p90 25+) that read only Steady or Drifty: 7 → 3, all on a falling tide with 2.6-4 m
+  // offshore (9 Nov, 25-26 Dec). No calm hour reads rougher. 33 of 1,438 hours change band, all up.
+  surgeSouthTideShift: 0.5,  // m the tide window drops per metre of swell above 1.5 m. 0.175 → 0.35 (1 Dec 2026, owner): wall-cam replay over 63 hours, rank 0.68 → 0.74, big days 0.32 → 0.39; wash outlasted the tide on 9-10 Nov
   // Direction gate (11 Nov 2026, owner). Was fixed at 140→155 deg, so a 149 deg swell counted
   // at about half. Tue 10 Nov (WW 2.4 m 149 deg 11 s, 1.77 m tide): the cam's wall whitewash
   // was the biggest on record (abs p90 70 at 10:00 vs 18 on 29 Oct, both cloudless) and a
@@ -8397,6 +8400,17 @@ const SITE_DEFAULTS = {
   entrySeaMult:        0.6,   // Entry sea term (NS wind-wave) x this. 1 = off.
   entryTideRefShift:   0.3,   // Entry's neutral tide sits this far (m) above tideRef. 0 = off.
   entryLowTideMult:    2,     // below Entry's neutral tide, the credit x this. 1 = off.
+  // ── Big south swell at the entry (DRAFT, 30 Dec 2026) ─────────────────────────────
+  // NSW's bay-mouth point loses most of a south swell, so Entry never saw one. 25 Dec 07:00
+  // (WW 5.4 m 12 s, waist-chest at the entry) read Doable 17, and 26 Dec 07:00 (3.2 m 11 s, buoy
+  // 4.1 m, waist-chest sets) read Easy 4; the cam said Caution both days. Adds up to
+  // entrySouthMaxPts, ramping over offshore H²T from Lo to Hi, with the same direction and
+  // period gates as Surge's south term. Lo sits above the south mornings the cam read as
+  // knee-thigh (1 and 8 Dec, 2.1-2.2 m: H²T about 40). FITTED ON TWO MORNINGS: re-check on the
+  // next south swell over 2.5 m. Used on NSW hours and on both backups. 0 = off.
+  entrySouthMaxPts:     24,
+  entrySouthLo:         50,
+  entrySouthHi:        110,
   surgeHighTideMaxPts:  23,  // Surge (bay): most tide + wall reflection can add together
   // Surge soft ceiling: bay demerits above surgeSoftKnee count at surgeSoftSlope. Takes
   // 25 Oct 08-09 to Washy 51-52 (just red). Leaves the point untouched. 1 = off.
@@ -10242,6 +10256,29 @@ function surgeSouthWrap(d, tideM) {
   return g * cap * Math.min(sMax, (H * H * T) / div);
 }
 
+// Big south swell at the entry — see SITE.entrySouthMaxPts. Reads the WillyWeather OFFSHORE
+// swell, like surgeSouthWrap, and is exactly 0 without a big, long, south one. NSW's period
+// caps WW's only on NSW-fed hours: a backup row's own period slot is a placeholder.
+function entrySouthSwell(d) {
+  const cap = (SITE.entrySouthMaxPts != null) ? SITE.entrySouthMaxPts : 0;
+  const w = wwSouthSwell(d);
+  if (!(cap > 0) || !w) return 0;
+  const H = w.swell1H || 0, D = w.swell1Dir || 0;
+  let T = wwSouthPeriod(d) || w.swell1P || 0;
+  if (SITE.surgeSouthPeriodNsCap && d._nsFeed === true && d.swell1P > 0) T = Math.min(T, nsSouthPeriodCap(d));
+  if (!(H > 0) || !(T > 0)) return 0;
+  const ss = (x, a, b) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const dLo = (SITE.surgeSouthDirLo != null) ? SITE.surgeSouthDirLo : 125;
+  const dHi = (SITE.surgeSouthDirFull != null) ? SITE.surgeSouthDirFull : 140;
+  const lo = (SITE.entrySouthLo != null) ? SITE.entrySouthLo : 50;
+  const hi = (SITE.entrySouthHi != null) ? SITE.entrySouthHi : 110;
+  return cap * ss(H * H * T, lo, Math.max(lo + 1, hi)) * ss(D, dLo, Math.max(dLo + 1, dHi)) * (1 - ss(D, 190, 210)) * ss(T, 8, 10);
+}
+// The south term for a backup hour: the same surgeSouthWrap, minus NSW's period cap.
+function backupSouthSurge(d) {
+  return surgeSouthWrap(Object.assign({}, d, { swell1P: 0 }), d.tideM);
+}
+
 // High-water ceilings (26 Oct 2026) — see SITE_DEFAULTS.entryTideMaxPts. Only ever lowers a
 // positive tide add; the low-tide credit passes straight through.
 function capHighTide(tide_d, max) {
@@ -10377,7 +10414,11 @@ function bowerSurgeWater(d) {
   const pt  = pointSurge(d);
   // The BAY stack is eased by the backup's curve (SITE_DEFAULTS.wwSurgeLowMult). The point
   // is not, so its hazard reads exactly as it did.
-  const bay = wwSurgeCurve(p.raw);
+  // South swell joins after the curve (30 Dec 2026): on 25-26 Dec the backup read Steady
+  // under a 3-5 m south swell, because the Bower table is shut to it.
+  const eased = wwSurgeCurve(p.raw);
+  const south = backupSouthSurge(d);
+  const bay = south > 0 ? Math.max(eased, surgeSoftCeiling(eased + south)) : eased;
   const raw = Math.max(bay, pt);
   const v6 = Math.max(0, Math.round(60 - raw));
   // NSW's live edges since 5 Oct 2026 (owner's choice), ascending on raw demerits exactly as
@@ -10394,7 +10435,8 @@ function bowerSurgeWater(d) {
   return { label: z[0], cls: z[1], score: v6, raw: raw, greenEdge: t.steady,
            locus: (pt > bay && pt > t.steady) ? 'point' : 'bay',
            parts: { swell1: p.s1_d + p.s2_d, windWave: 0, tide: p.tide_d, chop: 0, point: pt,
-                    ww: true, curve: Math.round((bay - p.raw) * 10) / 10, raw: raw } };
+                    ww: true, curve: Math.round((eased - p.raw) * 10) / 10,
+                    south: south, ceiling: bay - eased - south, raw: raw } };
 }
 
 // ── Offshore (westerly) flattening credit — the RAW, unbounded-by-energy value ──
@@ -10465,7 +10507,7 @@ function noNearshoreScore() {
   return {
     noData: true, score: null, chopParts: null,
     demerits: { tide: 0, wind: 0, windWave: 0, seaSteep: 1, windSea: 0, windEntry: 0,
-                chop: 0, swell1: 0, refrac: 0, offshore: 0, entryChop: 0 },
+                chop: 0, swell1: 0, refrac: 0, offshore: 0, entryChop: 0, south: 0 },
     entry: none(), swim: none(), water: none(),
   };
 }
@@ -10629,7 +10671,10 @@ function mlScore(d) {
   const backupChop = (r && !r.noData) ? r.swim : null;
   if (!r || r.noData) r = Object.assign(noNearshoreScore(), { noData: false });
   const te = SITE.entryThresholds, ts = SITE.surgeThresholds, tc = SITE.swimThresholds;
-  const e = Math.max(0, m.entry), s = Math.max(0, m.surge), c = Math.max(0, m.chop);
+  // ML learnt from very few big south swells and read Easy / Steady under 3-5 m on 25-26 Dec
+  // 2026, so the south terms are applied on top. max() for Surge: ML may already hold some of it.
+  const e = Math.max(0, m.entry) + entrySouthSwell(d), c = Math.max(0, m.chop);
+  const s = Math.max(0, m.surge, surgeSoftCeiling(backupSouthSurge(d)));
   const es = Math.max(0, Math.round(60 - e)), ss = Math.max(0, Math.round(60 - s));
   r.entry = e <= te.easy    ? { label: 'Easy',      cls: 'green',  score: es, raw: e, greenEdge: te.easy }
           : e <= te.doable  ? { label: 'Doable',    cls: 'amber',  score: es, raw: e }
@@ -11021,7 +11066,10 @@ function calcScoreBase(d, modelOverride) {
   const total0 = totalBase + entryChop_d;
   // The WillyWeather backup's Entry curve, on WW inputs only (see wwEntryCurve). Every
   // NS-fed hour keeps total0 exactly.
-  const total = useWWInputs ? wwEntryCurve(total0) : total0;
+  // Big south swell at the entry, on both paths and after the curve. Not for an explicit
+  // modelOverride, whose rows are compared on their own slots.
+  const south_d = modelOverride ? 0 : entrySouthSwell(d);
+  const total = (useWWInputs ? wwEntryCurve(total0) : total0) + south_d;
 
   return {
     score: Math.max(0, Math.round(60 - total)),
@@ -11055,9 +11103,11 @@ function calcScoreBase(d, modelOverride) {
       offshore: -Math.round(offshoreCredit * 10) / 10,
       // Chop face added into Entry (SITE.entryChopPts).
       entryChop: Math.round(entryChop_d * 10) / 10,
+      // South swell wrapping in to the entry (SITE.entrySouthMaxPts).
+      south: Math.round(south_d * 10) / 10,
       // WillyWeather backup only, so an NS hour's demerits are byte-for-byte unchanged:
       // which tide gate applied, and what the backup curve took off (negative).
-      ...(useWWInputs ? { ww: true, wwCurve: Math.round((total - total0) * 10) / 10 } : {}),
+      ...(useWWInputs ? { ww: true, wwCurve: Math.round((total - south_d - total0) * 10) / 10 } : {}),
     },
     // ── Three swimmer metrics ──────────────────────────────────────────────
     // Metric 1: Entry — classified on `total` demerits (LOWER = better), edges from sheet col AK rows 5–8.
@@ -16296,7 +16346,7 @@ function renderGemComparison(h) {
   // run it through the SAME helper.
   let entryChop_g = 0;
   try { const _r = calcScore(h); entryChop_g = entryChopDemerit(_r && _r.swim ? _r.swim.raw : NaN); } catch (e) {}
-  const total_g  = Math.max(0, o_g + tide_d_g - offshore_g) + entryChop_g;
+  const total_g  = Math.max(0, o_g + tide_d_g - offshore_g) + entryChop_g + entrySouthSwell(h);
   const score_g  = Math.max(0, Math.round(60 - total_g));
 
   const f = x => (typeof x === 'number' ? x : 0).toFixed(3);
@@ -23899,6 +23949,7 @@ function metricBreakdownHTML(key) {
               chopCapped
                 ? `(${f(chopFace)} cm face — capped at ${f(chopCap)} pts)`
                 : `(${f(chopFace)} cm face — ${chopPts} pts/cm over ${f(chopFloor)} cm)`) : '') +
+      ((dm.south || 0) > 0.05 ? row('Big south swell', f(dm.south), '(offshore south swell wrapping round to the entry)') : '') +
       // The backup's curve, so the rows still add up to the total on a backup hour.
       (dm.ww && Math.abs(dm.wwCurve || 0) > 0.05
         ? row('Backup curve', f(dm.wwCurve), '(WillyWeather backup: small days eased, nothing at or above Dangerous)') : '') +
