@@ -14043,7 +14043,10 @@ function renderAnswerLine(result) {
     if (mark && valEl) {
       const tag = document.createElement('span');
       tag.className = 'metric-setby';
-      tag.textContent = 'setting today';
+      // Named for the day on the slider: "setting today" under Saturday's hours was wrong.
+      const _d = (_lastSnapshot && _lastSnapshot.h) ? String(_lastSnapshot.h.dateTime).slice(0, 10) : '';
+      tag.textContent = 'setting ' + (!_d || _d === _sydTodayStr() ? 'today'
+        : new Date(_d + 'T12:00:00').toLocaleDateString('en-AU', { weekday: 'short' }));
       valEl.insertAdjacentElement('afterend', tag);
     }
   });
@@ -20572,6 +20575,7 @@ function chopAdj(label) {
 function chopIsUncomfortable(label) { return label === 'Choppy' || label === 'Messy'; }
 
 let _bannerWaterBase = '';
+let _bannerWarned = false;        // was a warning printed under the paragraph when it was written?
 let _bannerFacts = null;
 
 // Build a short clause from the community reports (visibility + sightings) so the
@@ -20709,7 +20713,10 @@ function waterQualityLine() {
       return { html: s, color: u.n.color };
     }
     if (o.firstPoor && (!u || rank(u.n.level) < POOR)) {
-      return { html: '<b>Air quality forecast to reach ' + o.worst.level + '</b> from ' + hhmm(o.firstPoor.time) + '.', color: o.worst.color };
+      // Each level with its own hour: the worst one used to be given the first one's time.
+      var later = rank(o.worst.level) > rank(o.firstPoor.level)
+        ? ', and ' + o.worst.level + ' from ' + hhmm(o.worst.time) : '';
+      return { html: '<b>Air quality forecast to reach ' + o.firstPoor.level + '</b> from ' + hhmm(o.firstPoor.time) + later + '.', color: o.worst.color };
     }
     return null;
   }
@@ -20892,7 +20899,8 @@ function forecastStaleLine() {
 // votes and the other is a summary of recent dives.
 //
 // Water quality and the staleness note stay: both are about the swim itself.
-// BLUEBOTTLES IN THE LAST 24 H — read straight off the strip's own cache, so the
+// BLUEBOTTLES IN THE LAST 30 H (BB_WARN_MS, the same window as the warning on Today, so
+// one cannot drop a report the other still shows) — read off the strip's own cache, so the
 // Oracle and the strip can never disagree about whether anything was reported.
 // Null when nothing was (absent is absent: the Oracle is told nothing rather than
 // told 'no bluebottles', which is a claim the app cannot actually make — nobody
@@ -20900,7 +20908,7 @@ function forecastStaleLine() {
 function _bluebottleFact() {
   try {
     if (!Array.isArray(_bbCache) || !_bbCache.length) return null;
-    const since  = Date.now() - 24 * 3600 * 1000;
+    const since  = Date.now() - BB_WARN_MS;
     const recent = _bbCache.filter(r => {
       const t = new Date(r.reported_at).getTime();
       return Number.isFinite(t) && t >= since;
@@ -20925,10 +20933,10 @@ function _bluebottleFact() {
 function bluebottleLine() {
   const f = _bluebottleFact();
   if (!f) return '';
-  const who  = f.count === 1 ? 'A bluebottle was reported' + (f.lastWhere ? ' ' + f.lastWhere : '') : f.count + ' bluebottle reports came in';
-  const when = f.lastDay === 'today' ? 'today' : f.lastDay;
-  const tail = f.count === 1 ? ' at ' + f.lastTime : ', the last at ' + f.lastTime + (f.lastWhere ? ' (' + f.lastWhere + ')' : '');
-  return ' ' + who + ' ' + when + tail + '.';
+  // The day belongs to the LAST report only: the count covers the whole window, so
+  // "3 reports came in today" was wrong when two of them were yesterday's.
+  if (f.count === 1) return ' A bluebottle was reported' + (f.lastWhere ? ' ' + f.lastWhere : '') + ' ' + f.lastDay + ' at ' + f.lastTime + '.';
+  return ' ' + f.count + ' bluebottle reports came in over the last ' + Math.round(BB_WARN_MS / 3600e3) + ' hours, the last ' + f.lastDay + ' at ' + f.lastTime + (f.lastWhere ? ' (' + f.lastWhere + ')' : '') + '.';
 }
 // AIR QUALITY — same contract as bluebottleLine: reports, never advises, dated, and
 // only at Poor or worse (the user's threshold). Reads the one cache paintAir() uses.
@@ -20939,6 +20947,11 @@ function airQualityLine() {
 // (forecast, how far from normal, dated by day), only while an alert is active.
 function weatherAlertLine() {
   try { return (window.swimWxAlert && window.swimWxAlert.oracleLine) ? window.swimWxAlert.oracleLine() : ''; } catch (e) { return ''; }
+}
+// True while a warning is printed under the swim paragraph. Nothing above it may then
+// read as "perfect conditions" or close on a feel-good line (CLAUDE.md §1).
+function oracleWarningBelow() {
+  return !!(waterQualityLine() || _bluebottleFact() || airQualityLine() || weatherAlertLine());
 }
 function appendCommunity(text) { return (text || '') + waterQualityLine() + bluebottleLine() + airQualityLine() + weatherAlertLine() + forecastStaleLine(); }
 
@@ -20983,6 +20996,13 @@ function renderUnderwaterCommunity() {
 // (the summary itself only generates once, so we patch the water line in place).
 function refreshCommunitySummary() {
   if (!_bannerGenerated) return;
+  // A warning has arrived or gone since the paragraph was written, and its tone depends on
+  // that (oracleWarningBelow), so write it again rather than only re-appending.
+  if (_bannerWarned !== oracleWarningBelow()) {
+    _bannerGenerated = false;
+    generateBannerSummary().catch(e => diag('banner error: ' + e.message));
+    return;
+  }
   const el = document.getElementById('banner-water-text');
   if (el) el.innerHTML = emphasise(appendCommunity(_bannerWaterBase));
   // The visibility and sightings moved to the underwater beat, so a fresh vote has
@@ -21287,6 +21307,23 @@ function summaryConflict(text, facts) {
     const dd = s => String(s).toLowerCase().replace(/[‐-―]/g, '-').replace(/\s+/g, ' ');
     if (dd(t).indexOf(dd(facts.lineCheck)) < 0) return 'missing the point line: "' + facts.lineCheck + '"';
   }
+  // THE RIGHT PART OF THE DAY (30 Dec 2026). Of 386 afternoon paragraphs since 15 Oct,
+  // about 30 closed on "a good morning swim"; 10 of 537 written for tomorrow said "today".
+  // Mirrors the Worker validator; change both together.
+  if (facts.dayPhrase === 'THIS AFTERNOON' && /\bmornings?\b|\b(?:start (?:to|of)|start|begin) (?:the|your) day\b/.test(t))
+    return 'talks about the morning in an afternoon summary';
+  if (facts.dayPhrase === 'TOMORROW' && /\btoday\b/.test(t))
+    return 'says today in a summary of tomorrow';
+  // NO VERDICT ON WHETHER TO GO, AND NO "YOU'LL COPE", on any day (30 Dec 2026): "this is
+  // not a morning to get in" and "you'll work through it" both reached the screen.
+  // Mirrors the Worker validator.
+  if (/\bnot (?:a|the) (?:morning|day|afternoon|time) (?:to|for) (?:get(?:ting)? in|swim(?:ming)?|be(?:ing)? in)\b/.test(t))
+    return 'gives an absolute no-swim call (CLAUDE.md §1: the bay is not shut)';
+  if (/\byou(?:'|’)?ll (?:work through it|manage|get through it)\b|\bif you(?:'|’)?re up for\b/.test(t))
+    return 'judges whether a swimmer can cope';
+  // No feel-good line on a rough day or above a warning. Mirrors the Worker validator.
+  if (facts.plainClose && /\b(glorious|lovely|beautiful|perfect|idyllic|blissful|can'?t beat|hard to beat|treat of a|magic(?:al)? (?:morning|swim)|cracking (?:morning|swim))\b/.test(t))
+    return 'closes on a feel-good line on a rough day or above a warning';
   // NO CLIFFS (13 Sep 2026): there is no cliff along the swim path, so any mention is
   // invented geography. Mirrors the Worker validator.
   if (/\bcliff(?:s|y|-?edges?|-?face)?\b/.test(t)) return 'mentions a cliff (there is none on the swim)';
@@ -21423,6 +21460,10 @@ async function generateBannerSummaryLocal() {
     } catch (e) { /* no reading is a valid state, not an error */ }
   }
 
+  // Bring the weather and waves alerts up to date with this forecast before reading them.
+  try { if (window.swimWxAlert && window.swimWxAlert.update) window.swimWxAlert.update(); } catch (e) {}
+  _bannerWarned = oracleWarningBelow();
+
   const timeCtx = getBannerTimeContext();
   let rows = getBannerHours(timeCtx);
   const wxRows = getBannerWxRows(timeCtx);
@@ -21529,7 +21570,6 @@ async function generateBannerSummaryLocal() {
   // Weather summary stats
   const temps    = wxRows.map(w=>w.temp).filter(v=>v!=null);
   const feelsLike= wxRows.map(w=>w.feelsLike).filter(v=>v!=null);
-  const winds    = wxRows.map(w=>w.windKmh).filter(v=>v!=null);
   const rains    = wxRows.map(w=>w.rainProb).filter(v=>v!=null);
   const clouds   = wxRows.map(w=>w.cloud).filter(v=>v!=null);
   const wxCodes  = wxRows.map(w=>w.wxCode).filter(v=>v!=null);
@@ -21539,8 +21579,13 @@ async function generateBannerSummaryLocal() {
   const min = arr => arr.length ? Math.min(...arr) : null;
 
   const tempRange = temps.length ? `${Math.round(min(temps))}–${Math.round(max(temps))}°C` : null;
-  const avgWind   = winds.length ? Math.round(avg(winds)) : null;
-  const maxWind   = winds.length ? Math.round(max(winds)) : null;
+  // The wind at the swim hour, one speed and one direction from the SAME row the verdicts
+  // are scored on. It used to be the day's mean speed beside midday's direction, so on
+  // 30 Dec 2026 a northerly 7am chop was blamed on a WSW wind that only arrived later.
+  const _refWx    = _refRow || scored[0];
+  const refWind   = Number.isFinite(_refWx.windKmh) ? Math.round(_refWx.windKmh) : null;
+  const refWindDir = Number.isFinite(_refWx.windDir) ? bearingName(_refWx.windDir) : null;
+  const refHhmm   = String(_refWx.dateTime).substring(11, 16);
   const avgRain   = rains.length ? Math.round(avg(rains)) : null;
   const avgCloud  = clouds.length ? Math.round(avg(clouds)) : null;
   const avgFeel   = feelsLike.length ? Math.round(avg(feelsLike)) : null;
@@ -21557,8 +21602,6 @@ async function generateBannerSummaryLocal() {
   // Swell summary from rows
   const avgS1H = rows.length ? avg(rows.map(r=>r.swell1H)) : 0;
   const avgS1P = rows.length ? avg(rows.map(r=>r.swell1P)) : 8;
-  const avgWind2 = rows.length ? avg(rows.map(r=>r.windKmh)) : 0;
-  const dominantWindDir = rows.length ? bearingName(rows[Math.floor(rows.length/2)].windDir) : '—';
   const dominantS1Dir   = rows.length ? bearingName(rows[Math.floor(rows.length/2)].swell1Dir) : '—';
 
   // Time label
@@ -21601,11 +21644,28 @@ async function generateBannerSummaryLocal() {
 
   // Build a full natural sentence rather than comma-joining fragments
   const tempStr   = tempRange ? ` with temperatures ranging ${tempRange}` : '';
-  const windStr   = avgWind >= 30  ? `a strong ${avgWind} km/h ${dominantWindDir} wind`
-                  : avgWind >= 20  ? `a solid ${avgWind} km/h breeze out of the ${dominantWindDir}`
-                  : avgWind >= 12  ? `a light ${avgWind} km/h ${dominantWindDir} breeze`
-                  : avgWind >= 5   ? `a gentle breeze from the ${dominantWindDir}`
-                  : `barely a breath of wind`;
+  // Same bands as the wind row on the Weather card (WB in renderSandBoard: 12, 25, 39).
+  const windStr   = refWind == null || !refWindDir ? 'no wind forecast'
+                  : refWind >= 39  ? `a strong ${refWind} km/h ${refWindDir} wind at ${refHhmm}`
+                  : refWind >= 25  ? `a windy ${refWind} km/h from the ${refWindDir} at ${refHhmm}`
+                  : refWind >= 12  ? `a ${refWind} km/h ${refWindDir} breeze at ${refHhmm}`
+                  : refWind >= 5   ? `a light breeze from the ${refWindDir} at ${refHhmm}`
+                  : `barely a breath of wind at ${refHhmm}`;
+  // STORMS AND RAIN THE AVERAGES HIDE. The branches below read the period's mean chance,
+  // so one stormy hour, or a wet afternoon after a dry morning, came out as "should be
+  // pleasant enough on the beach" or "no rain expected" under a storm icon. Same rule as
+  // the rain row (rainUnlikely): a BOM chance under 50% is only ever "possible".
+  const _wetHour = (function () {
+    const at = k => String(k).substring(11, 16);
+    // Daylight hours still to come: rain at 3 am is not news at 6.
+    const day = rows.filter(r => at(r.dateTime) >= '05:00' && at(r.dateTime) < '21:00'
+                              && new Date(r.dateTime.replace(' ', 'T')).getTime() > Date.now() - 3600e3)
+      .map(r => ({ t: at(r.dateTime), w: sandWxExact(r.dateTime) })).filter(x => x.w);
+    const storm = day.find(x => x.w.wxCode >= 95);
+    if (storm) return ' ' + (storm.w.rainProb != null && storm.w.rainProb < 50 ? 'A thunderstorm is possible' : 'Thunderstorms are forecast') + ' from ' + storm.t + '.';
+    const wet = day.find(x => x.w.rainProb >= 50);
+    return wet ? ' Rain is likely from ' + wet.t + '.' : '';
+  })();
   const chillStr  = windChill && avgFeel != null ? ` It'll feel more like ${avgFeel}° once you're out of the water though, so bring a layer to throw on.` : '';
 
   const haveWx = wxRows.length > 0 && (avgRain != null || avgCloud != null);
@@ -21639,7 +21699,7 @@ async function generateBannerSummaryLocal() {
   } else {
     wxText = pick([
       `Beautiful clear skies today${tempStr} — classic Manly morning. ${windStr.charAt(0).toUpperCase() + windStr.slice(1)} to keep things interesting.${chillStr || (avgTemp > 18 ? ' UV will be up so slap on the sunscreen before you head down.' : ' Lovely day for it.')}`,
-      `Sunny and clear${tempStr}, with ${windStr}. One of those days that makes you glad you live near the ocean.${chillStr || (avgWind >= 20 ? ' Bring a towel you can actually hold onto.' : ' Get in there.')}`,
+      `Sunny and clear${tempStr}, with ${windStr}. One of those days that makes you glad you live near the ocean.${chillStr || (refWind >= 20 ? ' Bring a towel you can actually hold onto.' : ' Get in there.')}`,
       `Blue skies and sunshine${tempStr}. ${windStr.charAt(0).toUpperCase() + windStr.slice(1)}. Perfect morning to be at Manly.${chillStr || ' Don\'t forget the sunscreen.'}`,
     ]);
   }
@@ -21647,14 +21707,16 @@ async function generateBannerSummaryLocal() {
   // The lines above are written for a good morning ("Get in there", "perfectly fine for a
   // swim"). On any other day this paragraph describes the weather and nothing else: an
   // invitation above a Dangerous entry is what CLAUDE.md §1 forbids (24 Dec 2026).
-  if (haveWx && _sv.safetyLevel !== 'good') {
+  // The same plain version when a storm or rain is coming, or a warning is printed below.
+  if (haveWx && (_sv.safetyLevel !== 'good' || (_wetHour && avgRain <= 60) || oracleWarningBelow())) {
     const sky = avgRain > 60  ? 'Rain is very likely'
               : avgRain > 30  ? 'Patchy showers are possible'
               : avgCloud > 75 ? 'Overcast and grey'
               : avgCloud > 45 ? 'A mix of cloud and sunshine'
               :                 'Clear skies';
     wxText = `${sky}${tempStr}, with ${windStr}.`
-      + (windChill && avgFeel != null ? ` It'll feel more like ${avgFeel}°.` : '');
+      + (windChill && avgFeel != null ? ` It'll feel more like ${avgFeel}°.` : '')
+      + (avgRain <= 60 ? _wetHour : '');
   }
 
   // ── PARAGRAPH 2: In the water ─────────────────────────────────────────────
@@ -21704,7 +21766,18 @@ async function generateBannerSummaryLocal() {
   const shelteredOpener =
     `Large ${avgS1H.toFixed(1)}m swell from the ${dominantS1Dir} out wide today, but Cabbage Tree Bay is well sheltered from that direction and very little of it is reaching the entry — conditions at South Steyne are about as good as it gets.`;
 
-  if (allGood) {
+  // How the surge reads on a day with nothing concerning. Drifty is not Steady: "no
+  // significant surge" sat under a rail that said Drifty.
+  const calmSurge = domSurge === 'Drifty' ? 'there is some drift across the bay' : null;
+  const _entryLine = `Entry off the beach at South Steyne is ${entryAdj}, the surface is ${chopAdj(domSwim)}, and ${calmSurge || "the bay isn't surging"}.`;
+
+  if (allGood && (calmSurge || oracleWarningBelow())) {
+    // Nothing concerning in the water, but either the bay is drifting or a warning is
+    // printed underneath: say the conditions and stop.
+    waterText = (shelteredContrast
+        ? `A ${avgS1H.toFixed(1)}m swell from the ${dominantS1Dir} at the bay entrance today, and very little of it is reaching the entry.`
+        : `There is ${swellIntroStr} today.`) + ' ' + _entryLine;
+  } else if (allGood) {
     if (shelteredContrast) {
       waterText = pick([
         `${shelteredOpener} Entry off the beach at South Steyne is ${entryAdj}, the surface is ${chopAdj(domSwim)}, and there's no real surge inside the bay.`,
@@ -21724,13 +21797,15 @@ async function generateBannerSummaryLocal() {
     // Opening — swell/entry context
     if (domEntry === 'Dangerous') {
       parts.push(pick([
-        `The entry is genuinely tough today — ${swellIntroStr} is dumping shore break onto the beach at South Steyne and the wash is messy. The beach itself is the hard part; the sheltered ways in are further inside the bay.`,
-        `Big conditions at the South Steyne entry today. ${swellIntroStr.charAt(0).toUpperCase() + swellIntroStr.slice(1)} is creating a washing-machine effect at the beach. Inside the bay is more sheltered than the beach itself.`,
+        // The swell INSIDE the bay is not what breaks at the entry, so it is not named as the
+        // cause ("very little swell inside the bay is dumping shore break onto the beach").
+        `The entry is genuinely tough today — waves are dumping onto the beach at South Steyne. The beach itself is the hard part; the sheltered ways in are further inside the bay.`,
+        `Big conditions at the South Steyne entry today, with a washing-machine effect at the beach. Inside the bay is more sheltered than the beach itself.`,
       ]));
     } else if (domEntry === 'Caution') {
       parts.push(pick([
-        `Entry needs a bit of care today — ${swellIntroStr} means the beach at South Steyne is a little lively. Watch a few waves from the sand before you go in.`,
-        `Worth being a bit patient getting in today. ${swellIntroStr.charAt(0).toUpperCase() + swellIntroStr.slice(1)} and the beach entry at South Steyne is a bit bouncy. Have a good look before you go in.`,
+        `Entry needs a bit of care today — the beach at South Steyne is a little lively. Watch a few waves from the sand before you go in.`,
+        `Worth being a bit patient getting in today. The beach entry at South Steyne is a bit bouncy. Have a good look before you go in.`,
       ]));
     } else {
       // Entry is fine, open with swell context
@@ -21739,17 +21814,14 @@ async function generateBannerSummaryLocal() {
           `Large ${avgS1H.toFixed(1)}m swell from the ${dominantS1Dir} offshore, but the bay is sheltered from that direction so far less of it reaches the entry.`,
           `Big ${avgS1H.toFixed(1)}m ${dominantS1Dir} swell out wide, though the headland knocks most of it down before it reaches the bay.`,
         ]));
-      } else if (avgS1H >= 1.2) {
-        parts.push(pick([
-          `${swellIntroStr.charAt(0).toUpperCase() + swellIntroStr.slice(1)} giving the bay some energy today.`,
-          `There's some movement in the water — ${swellIntroStr}.`,
-        ]));
-      } else if (avgS1H >= 0.5) {
-        parts.push(pick([
-          `${swellIntroStr.charAt(0).toUpperCase() + swellIntroStr.slice(1)} — gentle and pleasant in the bay.`,
-          `Nice easy swell inside the bay from the ${dominantS1Dir}.`,
-        ]));
+      } else if (avgBayH >= 0.15) {
+        // One plain wording whatever the size: "gentle and pleasant in the bay" ran above
+        // a Washy surge, and "giving the bay some energy" above very little swell.
+        parts.push(`There is ${swellIntroStr} today.`);
       }
+      // The entry by name. This paragraph used to leave it out on every day whose trouble
+      // was the chop, the surge or the point.
+      parts.push(` Entry off the beach at South Steyne is ${entryAdj}.`);
     }
 
     // Swim surface — comfort, in the agreed words (see chopAdj). Deliberately no
@@ -21757,8 +21829,8 @@ async function generateBannerSummaryLocal() {
     // the line is here to describe the water, not to talk anyone into it.
     if (chopIsUncomfortable(domSwim)) {
       parts.push(pick([
-        ` The surface is ${chopAdj(domSwim)} — wind chop from the ${dominantWindDir} means your swim and breathing rhythm may be uncomfortable, and sighting will take more effort than usual.`,
-        ` A ${chopAdj(domSwim)} surface, kicked up by the ${dominantWindDir} wind: swim and breathing rhythm may be uncomfortable the whole way across.`,
+        ` The surface is ${chopAdj(domSwim)} — wind chop${refWindDir ? ' from the ' + refWindDir : ''} means your swim and breathing rhythm may be uncomfortable, and sighting will take more effort than usual.`,
+        ` A ${chopAdj(domSwim)} surface, kicked up by the ${refWindDir ? refWindDir + ' ' : ''}wind: swim and breathing rhythm may be uncomfortable the whole way across.`,
       ]));
     } else if (domSwim === 'Ripply') {
       parts.push(` A ripply surface — barely noticeable once you're in.`);
@@ -21802,6 +21874,9 @@ async function generateBannerSummaryLocal() {
       ]));
     }
 
+    // Drifty in the bay itself: the rail says it, so the paragraph does too.
+    if (domSurge === 'Drifty' && domLocus !== 'point') parts.push(' There is some drift across the bay.');
+
     // Closing recommendation on a red day. Still no mitigation advice — no "go with
     // a mate", no "experienced swimmers only", nothing that frames the day as
     // swimmable by the right person. But the blanket "do not swim" is gone: when
@@ -21822,7 +21897,8 @@ async function generateBannerSummaryLocal() {
       if (_sv.siteCheck) {
         parts.push(' ' + _sv.siteCheck.charAt(0).toUpperCase() + _sv.siteCheck.slice(1) + '.');
       }
-    } else if (domSwim === 'Messy' || domSurge === 'Washy') {
+    } else if (!entryBad && (domSwim === 'Messy' || domSurge === 'Washy')) {
+      // Not on a Caution entry, which opens by saying the way in needs care.
       // Entry itself is fine here — the hazard is out in the water, so an
       // alternative entry point would not help. Keep it non-absolute but plain.
       parts.push(pick([
@@ -21838,7 +21914,7 @@ async function generateBannerSummaryLocal() {
       ]));
     }
 
-    waterText = parts.join('');
+    waterText = parts.join('').trim();
   }
   // THE WILLYWEATHER BACKUP. Everything above is written off NSW's swell and sea
   // (avgS1H, avgBayH, dominantS1Dir), which the backup does not have: those slots are
@@ -21869,12 +21945,16 @@ async function generateBannerSummaryLocal() {
       : 'The nearshore forecast has not loaded, so there is no call on the water yet. Check conditions on site.';
   }
 
-  // Re-word "today" in the prose to match the forecast period
-  if (timeCtx === 'tomorrow') {
-    waterText = waterText.replace(/\btoday\b/g, 'tomorrow').replace(/\bTomorrow\b/g, 'Tomorrow');
-  } else if (timeCtx === 'rest-of-today') {
-    waterText = waterText.replace(/\btoday\b/g, 'this afternoon');
+  // Re-word the prose for the period it describes, the weather paragraph included: it said
+  // "today" and "classic Manly morning" under THIS AFTERNOON and TOMORROW.
+  function forPeriod(t) {
+    if (timeCtx === 'today') return t;
+    const word = timeCtx === 'tomorrow' ? 'tomorrow' : 'this afternoon';
+    t = t.replace(/\btoday\b/g, word).replace(/\bToday\b/g, word.charAt(0).toUpperCase() + word.slice(1));
+    return timeCtx === 'rest-of-today' ? t.replace(/\bmorning(s?)\b/g, 'afternoon$1') : t;
   }
+  waterText = forPeriod(waterText);
+  wxText = forPeriod(wxText);
 
   // Freshness ceiling for the community water reading. Two days: the scraper posts
   // most days, so one missed day is normal and two is the point where 'the water is
@@ -22010,6 +22090,8 @@ async function generateBannerSummaryLocal() {
   const rampBreakH   = rows.length ? avg(rows.map(shelteredRampH)) : 0;
   const bayResidualH = rows.length ? avg(rows.map(shelteredBayH))  : 0;
   const baySwellH = bayResidualH;
+  // No feel-good line on a rough or point day, or above a warning printed underneath.
+  const _plainClose = _sv.roughLevel !== 'good' || !!_sv.lineCheck || oracleWarningBelow();
   _bannerFacts = {
     timeCtx: timeCtx,
     dayPhrase: dayPhrase,
@@ -22045,7 +22127,7 @@ async function generateBannerSummaryLocal() {
     lineCheck:   _sv.lineCheck,
     weather: {
       sky: wxInfo.desc, tempRange: tempRange || '', feelsLike: avgFeel,
-      windChill: windChill, windKmh: avgWind, windDir: dominantWindDir,
+      windChill: windChill, windKmh: refWind, windDir: refWindDir || '',
       rainProb: avgRain, cloud: avgCloud, haveWx: haveWx
     },
     // WATER TEMPERATURE — the first thing anyone actually wants to know, and until
@@ -22063,6 +22145,9 @@ async function generateBannerSummaryLocal() {
     // field only lets the summariser tell it in its own voice. Null when there is
     // nothing to report, and the Worker must treat null as silence, not as 'none'.
     bluebottle: _bluebottleFact(),
+    // The Worker must not close on a feel-good line either (its prompt only knew about
+    // safetyLevel and bluebottles). A Worker without the field ignores it.
+    plainClose: _plainClose,
     // ARRIVING — an hour BEFORE the reference hour. The day-level weather above is
     // an average across the whole window, which is the right thing for "10-21C" and
     // the wrong thing for "what hits you walking down at seven". Both are sent: the
@@ -22131,18 +22216,22 @@ async function generateBannerSummaryLocal() {
     if (_ex.airC != null)    afterText += ' it is ' + _ex.airC + '°';
     if (_ex.windKmh != null) afterText += (_ex.airC != null ? ' with ' : ' there is ') + _ex.windKmh + ' km/h' + (_ex.windDir ? ' from the ' + _ex.windDir : '');
     afterText += '. ';
-    if (_feel != null && _feel <= 12)      afterText += 'Cold on wet skin — towel first, and a hot drink will be very welcome.';
-    else if (_feel != null && _feel <= 16) afterText += 'You will feel it on wet skin, so keep the towel within reach; the coffee will earn its keep.';
+    if (_feel == null) { /* no air temperature: nothing to say about warmth (§8) */ }
+    else if (_feel <= 12)                  afterText += 'Cold on wet skin — towel first, and a hot drink will be very welcome.';
+    else if (_feel <= 16)                  afterText += 'You will feel it on wet skin, so keep the towel within reach; the coffee will earn its keep.';
     else                                   afterText += 'Mild enough on the sand that you will not be rushing for the towel.';
     // The feeling line closes GOOD days only (Marco, 20 Aug 2026). On caution or
     // dangerous the paragraph ends on the conditions — a felt-experience line
     // there reads as a reason to go, which CLAUDE.md §1 forbids.
-    if (_sv && _sv.safetyLevel === 'good') {
-      afterText += ' ' + pick([
+    // Nor under a warning (oracleWarningBelow), the rule the Worker's prompt already had for
+    // bluebottles. The morning lines are for morning swims only.
+    // roughLevel, not safetyLevel: "a clean start to the day" also ran under Messy chop.
+    if (!_plainClose) {
+      afterText += ' ' + (timeCtx === 'rest-of-today' ? 'A good way to spend an afternoon.' : pick([
         'A clean start to the day.',
         'The kind of swim you carry into the morning.',
         'A good way to begin.'
-      ]);
+      ]));
     }
   }
 
@@ -23881,7 +23970,9 @@ function metricBreakdownHTML(key) {
       row('Subtotal (before tide)', f(o)) +
       // tideGate is start 40 -> full 70 since 14 Sep 2026, and tideDir() gates swell1
       // AND the wind-wave. (The note said 70/90 until 27 Sep, a leftover from before.)
-      row('Tide effect', f(dm.tide), dm.ww
+      // Low water can take off no more than is there, exactly as calcScore floors it, or
+      // the rows stop adding up to the total.
+      row('Tide effect', f(Math.max(dm.tide, -Math.max(0, o))), dm.ww
         ? `(headland, ${f(tideM)} m — WillyWeather backup: swell, from 70°, full at 90°)`
         : `(headland, ${f(tideM)} m — swell &amp; wind-wave, from 40°, full at 70°; at most ${f(SITE.entryTideMaxPts)})`) +
       // Credit, so it prints negative — an offshore westerly flattens the swell face
@@ -28245,7 +28336,7 @@ var STORM_COAST = "M12.7 13.5 L12.4 14.7 L13.6 15.8 L15.0 21.6 L15.8 22.0 L17.9 
     if (!_events.length) return '';
     return ' ' + _events.map(function (e) { return e.html.replace(/<[^>]+>/g, '').trim(); }).join(' ');
   }
-  window.swimWxAlert = { oracleLine: oracleLine };
+  window.swimWxAlert = { oracleLine: oracleLine, update: changed };
   function load() {
     var cached = null;
     try { cached = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null'); } catch (e) {}
