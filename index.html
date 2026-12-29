@@ -8723,6 +8723,14 @@ const SITE_DEFAULTS = {
   // fully-developed limit) and the swimThresholds band edges, which were fitted
   // against artifact-inflated cm values and may simply be too tight.
   chopWindGain:  0.60,  // 1 = off. Live-overridable via /tune KV; this is the floor everyone gets.
+  // ── North-easterly trim on the FORECAST wind, CHOP ONLY (30 Dec 2026, DRAFT) ────────
+  // WillyWeather over-calls the onshore sea breeze. Against BOM North Head, wind from 40-125
+  // deg between 10:00 and 20:00 measured 0.74 of the forecast in November 2026 (154 hours,
+  // where this was fitted) and 0.72 in December (170 hours, not used in the fit). The part of
+  // an hour's wind that is still forecast is multiplied by this; the part that came from the
+  // station (blendObsIntoMatrix, applyObservedPast) is left alone. See chopForecastTrim.
+  // Entry keeps the untrimmed Chop, Surge reads no wind, and the wind shown is unchanged.
+  chopNeTrim:    0.74,  // 1 = off.
   // ── Observed-wind nowcast blend (16 Aug 2026) ───────────────────────────────────
   // The BOM North Head reading is the only real anemometer near the bay, and near the
   // present hour it beats the model. So the CURRENT hour is nudged toward it and the
@@ -9969,6 +9977,24 @@ function chopWindGain() {
   return (isFinite(g) && g > 0) ? g : 1;
 }
 
+// Wind (km/h) for the CHOP fetch sea after the north-easterly trim — see SITE.chopNeTrim.
+// Full from 40 to 125 deg, eased in over 20-40 and out over 125-145, and full from 10:00 to
+// 20:00 with 09:00 and 21:00 at half. Only the forecast share is trimmed: with a station
+// weight w, the row holds raw + w * correction, so (1 - w) of the raw forecast is left in it.
+function chopForecastTrim(d) {
+  const kmh = d.windKmh || 0;
+  const f = (SITE.chopNeTrim != null) ? SITE.chopNeTrim : 1;
+  if (!(f > 0 && f < 1) || !(kmh > 0) || d._windObsPast) return kmh;
+  const raw = d._windRaw || { kmh: d.windKmh, dir: d.windDir };
+  if (raw.kmh == null || raw.dir == null) return kmh;
+  const hr = parseInt(String(d.dateTime || '').slice(11, 13), 10);
+  const hw = (hr >= 10 && hr <= 20) ? 1 : (hr === 9 || hr === 21) ? 0.5 : 0;
+  const a = ((raw.dir % 360) + 360) % 360;
+  const dw = Math.max(0, Math.min(1, (a - 20) / 20, (145 - a) / 20));
+  const w = Math.max(0, Math.min(1, d._windBlendW || 0));
+  return Math.max(0, kmh - raw.kmh * (1 - w) * (1 - f) * hw * dw);
+}
+
 function chopTransmit(deg) {
   return openWeight(SITE.fetchMaskBL, deg);
 }
@@ -11053,16 +11079,25 @@ function calcScoreBase(d, modelOverride) {
   // fetch-limited SPM branch hs ∝ U·√F, so a 0.75 wind factor is identical to scaling
   // fetch by 0.56. CHOP ONLY: the Entry wind-sea is grown at the SS corner, which these
   // buildings do not shelter, and Surge never reads wind.
-  const _chopU    = (windKmh || 0) / 3.6 * chopLeeFactor(windDir) * chopWindGain();
+  const _chopKmh  = chopForecastTrim(d);
+  const _chopU    = _chopKmh / 3.6 * chopLeeFactor(windDir) * chopWindGain();
   const _chopRes  = spmGrowth(_chopU, chopFetchFor(windDir));                              // sea over the directional fetch
   const _hWsFace  = _chopRes.hs * chopSlapWeight(_chopRes.hs, _chopRes.tp);                // fetch wind-sea steep face (m)
   const _hWwH     = seaHeightCap(windWaveH || 0, _wwP_bl);                                 // fully-developed steepness cap — see seaHeightCap()
   const _hWwFace  = _hWwH * chopSlapWeight(_hWwH, _wwP_bl) * wwTxBL;                       // wind-wave steep face (m)
   const chopCm    = 100 * Math.sqrt(_hWsFace * _hWsFace + _hWwFace * _hWwFace);            // quadrature, cm
+  // The same face on the untrimmed wind, for Entry only: Entry is a safety score, and the
+  // trim (SITE.chopNeTrim) must not make it read easier.
+  let entryChopCm = chopCm;
+  if (_chopKmh !== (windKmh || 0)) {
+    const g = spmGrowth((windKmh || 0) / 3.6 * chopLeeFactor(windDir) * chopWindGain(), chopFetchFor(windDir));
+    const face = g.hs * chopSlapWeight(g.hs, g.tp);
+    entryChopCm = 100 * Math.sqrt(face * face + _hWwFace * _hWwFace);
+  }
 
   // Chop at the entry — a capped share of the Chop face, added AFTER the offshore
   // credit (a westerly flattens swell, and chopCm already carries its own lee shelter).
-  const entryChop_d = entryChopDemerit(chopCm);
+  const entryChop_d = entryChopDemerit(entryChopCm);
   const total0 = totalBase + entryChop_d;
   // The WillyWeather backup's Entry curve, on WW inputs only (see wwEntryCurve). Every
   // NS-fed hour keeps total0 exactly.
@@ -11087,6 +11122,7 @@ function calcScoreBase(d, modelOverride) {
       // swell you simply rise over. Shown so the panel makes that case itself.
       wsH: Math.round(_chopRes.hs * 100) / 100,
       wsP: Math.round(_chopRes.tp * 10) / 10,
+      entryCm: entryChopCm,   // the face Entry counted (untrimmed forecast wind)
     },
     demerits: {
       tide:     Math.round(tide_d  * 10) / 10,
@@ -12747,7 +12783,8 @@ function renderDayLines(dateTimeStr){
     // is no correction out there to draw.
     var rw = r._windRaw, rawPos = null;
     if (rw && rw.kmh != null) {
-      var rawRow = Object.assign({}, r, { windKmh: rw.kmh, windDir: (rw.dir != null ? rw.dir : r.windDir) });
+      var rawRow = Object.assign({}, r, { windKmh: rw.kmh, windDir: (rw.dir != null ? rw.dir : r.windDir),
+                                          _windRaw: null, _windObsPast: false, _windBlendW: 0 });
       try { rawPos = wgPosOf(calcScore(rawRow).swim.raw, edges.S); } catch (e) { rawPos = null; }
     }
     if (rawPos == null) {
@@ -16345,7 +16382,7 @@ function renderGemComparison(h) {
   // Chop at the entry needs chopCm, which only calcScore builds — read it back and
   // run it through the SAME helper.
   let entryChop_g = 0;
-  try { const _r = calcScore(h); entryChop_g = entryChopDemerit(_r && _r.swim ? _r.swim.raw : NaN); } catch (e) {}
+  try { const _r = calcScore(h); entryChop_g = entryChopDemerit(_r && _r.chopParts ? _r.chopParts.entryCm : NaN); } catch (e) {}
   const total_g  = Math.max(0, o_g + tide_d_g - offshore_g) + entryChop_g + entrySouthSwell(h);
   const score_g  = Math.max(0, Math.round(60 - total_g));
 
@@ -19334,6 +19371,7 @@ const TUNE_PARAMS = [
   // Lee shelter (11 Aug 2026). LOCAL — no sheet cell; SITE is the only home.
   { key:'chopLeeFactor', label:'CHOP · Lee shelter, S→W wind (×)', min:0.3, max:1, step:0.05, hint:'LOCAL — no sheet cell. Wind-speed multiplier for chop when the wind comes over the land/buildings arc. 1 = off (old behaviour), 0.75 = quarter off the speed. hs ∝ U·√F, so 0.75 ≈ scaling the fetch by 0.56. CHOP ONLY — Entry and Surge unaffected.' },
   { key:'chopWindGain', label:'CHOP · Wind gain, all bearings (×)', min:0.5, max:1.5, step:0.05, hint:'LOCAL — no sheet cell. Multiplies the wind the chop fetch sea is grown from, at EVERY bearing (the lee factor is the same lever but only through the land arc, and the two multiply). hs ∝ U·√F and the slap weight is already pinned at 1, so this is ~linear on the face: 0.85 ≈ 15% less chop from wind. CHOP ONLY — Entry and Surge unaffected. Default 1 = off.' },
+  { key:'chopNeTrim', label:'CHOP · North-easterly forecast trim (×)', min:0.5, max:1, step:0.02, hint:'LOCAL — no sheet cell. Multiplies the FORECAST wind for chop when it blows from 40-125 deg between 10:00 and 20:00. Hours measured at North Head are not trimmed. CHOP ONLY. 1 = off.' },
   { key:'chopLeeFrom',   label:'CHOP · Lee arc from (deg)',        min:90,  max:270, step:5, hint:'LOCAL — start of the sheltered arc (wind FROM). Default 180.' },
   { key:'chopLeeTo',     label:'CHOP · Lee arc to (deg)',          min:180, max:359, step:5, hint:'LOCAL — end of the sheltered arc. Default 280. Beyond it the wind is coming down the beach/off the water and the shelter should not apply.' },
   { key:'swimThresholds.glassy', label:'CHOP · Smooth edge (cm)', min:0, max:30, step:0.5, hint:'New NS AQ6 — COPY here (ALL of AQ6:AQ9 must be filled or CHOP reverts to default). Steep-face height (cm) below this = Smooth.' },
@@ -19402,7 +19440,7 @@ const TUNE_LIVE_KEYS = [
   'offshorePts', 'offshoreArc', 'offshoreMaxPts', 'offshoreMaxFrac', 'offshoreFloorKmh',
   'entryChopPts', 'entryChopFloorCm', 'entryChopMaxPts',
   'entrySeaSteepFloor', 'entrySeaSteepLo', 'entrySeaSteepHi',
-  'chopLeeFactor', 'chopLeeFrom', 'chopLeeTo', 'chopWindGain',
+  'chopLeeFactor', 'chopLeeFrom', 'chopLeeTo', 'chopWindGain', 'chopNeTrim',
   'pointSens', 'pointPeriodLo', 'pointWashyMult', 'pointMinH', 'mlBackup',
   'surgeWallReflect', 'surgeWallTideLo', 'surgeWallTideHi', 'surgeWallMaxPts',
   'surgeSouthMaxPts', 'surgeSouthTideLo', 'surgeSouthTideHi', 'surgeSouthDirLo', 'surgeSouthDirFull',
@@ -23914,10 +23952,10 @@ function metricBreakdownHTML(key) {
   if (key === 'entry') {
     const we = (dm.windEntry != null) ? dm.windEntry : ((dm.windSea || 0) + dm.windWave);
     const o = (we + dm.swell1 + dm.refrac);
-    // The Chop face in cm is what the entry-chop demerit is built from; the Chop
-    // metric already carries it as swim.raw, so there is one source, not a re-derive.
+    // The Chop face in cm the entry-chop demerit was built from, as calcScore reports it.
+    // It can sit above the Chop metric on a north-easterly (SITE.chopNeTrim).
     const chopD     = dm.entryChop || 0;
-    const chopFace  = (r.swim && r.swim.raw != null) ? r.swim.raw : 0;
+    const chopFace  = (r.chopParts && r.chopParts.entryCm != null) ? r.chopParts.entryCm : 0;
     const chopPts   = (SITE.entryChopPts     != null) ? SITE.entryChopPts     : 0;
     const chopFloor = (SITE.entryChopFloorCm != null) ? SITE.entryChopFloorCm : 4;
     const chopCap   = (SITE.entryChopMaxPts  != null) ? SITE.entryChopMaxPts  : 15;
