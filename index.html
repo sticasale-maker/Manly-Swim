@@ -18889,6 +18889,7 @@ function liceReport() {
   const how = document.getElementById('liceHow');
   if (_licePending) { liceClearPending(); liceSay('Report cancelled'); return; }
   if (how) how.hidden = !how.hidden;
+  if (how && !how.hidden) liceReadCurrent();
   liceRender();
 }
 function liceClearPending() {
@@ -18913,7 +18914,7 @@ async function liceSendNow(keepalive) {
   let err = '';
   try {
     // _liceDevice is worked out on load, because a closing page has no time to wait for it.
-    const res = await liceRpc('report_sea_lice', { p_level: level, p_device: _liceDevice }, keepalive);
+    const res = await liceRpc('report_sea_lice', Object.assign({ p_level: level, p_device: _liceDevice }, _liceSea), keepalive);
     if (!res.ok) err = /cooldown_active/.test(await res.text().catch(() => '')) ? 'cooldown' : 'http_' + res.status;
   } catch (e) { err = e.message || 'network'; }
   _liceBusy = false;
@@ -18924,6 +18925,20 @@ async function liceSendNow(keepalive) {
     console.warn('Sea lice report failed:', err);
     liceSay(err === 'cooldown' ? 'Already reported in the last 4 hours' : 'Couldn’t send — tap Report to try again');
   }
+}
+// The sea current goes with the report, to look for a pattern later; it is never shown.
+// Read when the choice opens, so a slow or failed answer never holds a report up. The
+// server adds water temperature, wind, swell and tide (migrations/sea_lice_conditions.sql).
+let _liceSea = {};
+function liceReadCurrent() {
+  _liceSea = {};
+  fetch('https://marine-api.open-meteo.com/v1/marine?latitude=-33.7917&longitude=151.375' +
+    '&current=ocean_current_velocity,ocean_current_direction')
+    .then(r => r.ok ? r.json() : null).then(j => {
+      const c = j && j.current;
+      if (c && typeof c.ocean_current_velocity === 'number' && typeof c.ocean_current_direction === 'number')
+        _liceSea = { p_current_kmh: c.ocean_current_velocity, p_current_dir: c.ocean_current_direction };
+    }).catch(() => {});
 }
 let _liceDevice = null;
 bbDeviceId().then(id => { _liceDevice = id; });
