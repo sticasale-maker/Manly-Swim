@@ -1615,8 +1615,8 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
   #boardStrip .bb-status, #sightTitle, #theftTitle { font-size: 20px; }
   /* Bluebottle status is a full sentence, not a short title — keep it compact so
      it doesn't wrap to many lines in the narrow space beside the buttons. */
-  #bbStatus { font-size: 15px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #bbSub { white-space: nowrap; }
+  #bbStatus, #liceStatus { font-size: 15px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #bbSub, #liceSub { white-space: nowrap; }
   #boardStrip .bb-status, #sightTitle, #theftTitle { color: var(--deep); }
   /* Bay Talk unread indicator — red pulse when a post is newer than last opened. */
   .board-newdot { display:none; width:9px; height:9px; border-radius:50%; background:var(--red); flex:0 0 auto; margin-right:2px; animation:boardDotPulse 1.2s ease-in-out infinite; }
@@ -4863,6 +4863,26 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
       <div class="bb-notify-note" id="bbNotifyNote" hidden></div>
     </div>
 
+    <!-- Sea lice reports strip (2 Jan 2027, per owner) — swimmer reports (Supabase), last
+         48h. Same look as the bluebottles above; no photo (there is nothing to see) and no push. -->
+    <div id="liceSection">
+      <div class="bb-strip community bb-quiet" id="liceStrip">
+        <div class="bb-head">
+          <div class="bb-icon">🦐</div>
+          <div class="bb-body">
+            <div class="bb-status" id="liceStatus">Checking sea lice reports…</div>
+            <div class="bb-sub" id="liceSub" aria-live="polite"></div>
+          </div>
+          <div class="bb-where" id="liceHow" hidden role="group" aria-label="How many sea lice nips?">
+            <span class="bb-where-q">How many nips?</span>
+            <button type="button" onclick="liceSend('few')">A few</button>
+            <button type="button" onclick="liceSend('lots')">Lots</button>
+          </div>
+          <button class="bb-btn" id="liceBtn" type="button" onclick="liceReport()">Report</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Stolen bag reports strip — builds the evidence base shared with police
          and (in aggregate only) with the Bold & Beautiful group. -->
     <div id="theftSection">
@@ -6617,6 +6637,7 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
     '<button type="button" class="tab-water-row" data-go="visSection"><b>Visibility</b><span data-src="vis"></span></button>' +
     '<button type="button" class="tab-water-row" data-go="sightSection"><b>Sightings</b><span data-src="sight"></span></button>' +
     '<button type="button" class="tab-water-row" data-go="bbSection"><b>Bluebottles</b><span data-src="bb"></span></button>' +
+    '<button type="button" class="tab-water-row" data-go="liceSection"><b>Sea lice</b><span data-src="lice"></span></button>' +
     '</div>';
   if (quality && quality.parentNode) quality.parentNode.insertBefore(water, quality);
   water.addEventListener('click', function (e) {
@@ -6631,7 +6652,8 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
   var SRC = {
     vis:   function () { var v = txt('#visTitle .vis-big') || txt('#visTitle'), a = txt('#visSub'); return a ? v + ' · ' + a : v; },
     sight: function () { return txt('#sightSub') || txt('#sightTitle'); },
-    bb:    function () { return txt('#bbStatus'); }
+    bb:    function () { return txt('#bbStatus'); },
+    lice:  function () { return txt('#liceStatus'); }
   };
   function paintWater() {
     var on = (typeof window.sectionOn !== 'function') || window.sectionOn('swimmers');
@@ -6641,7 +6663,7 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
       s.textContent = f ? f() : '';
     });
   }
-  ['visTitle', 'visSub', 'sightTitle', 'sightSub', 'bbStatus'].forEach(function (id) {
+  ['visTitle', 'visSub', 'sightTitle', 'sightSub', 'bbStatus', 'liceStatus'].forEach(function (id) {
     var n = document.getElementById(id);
     if (n && window.MutationObserver) new MutationObserver(paintWater).observe(n, { childList: true, characterData: true, subtree: true });
   });
@@ -18764,6 +18786,135 @@ setInterval(bbLoad, BB_CACHE_TTL);
 bbPushSync();
 
 // =============================================================================
+// SEA LICE — swimmer reports (Supabase, migrations/sea_lice_reports.sql)
+// Report → "A few" or "Lots" → a short Undo window → sent. The table is closed to the
+// phone: sea_lice_recent() reads the last 48 h, report_sea_lice() writes one row and
+// enforces the 4 h limit per phone. Reports only, never advice about the water (§1).
+// =============================================================================
+const LICE_WINDOW_MS = 48 * 3600 * 1000;
+const LICE_UNDO_MS   = 10000;
+const LICE_LEVEL     = { few: 'a few nips', lots: 'lots of nips' };
+let _liceRows = null, _liceGoodAt = 0;   // last rows that came back, and when
+let _licePending = null;                 // { level, timer, tick } while a report can be undone
+let _liceBusy = false;                   // a send is in flight
+let _liceMsg = '', _liceMsgUntil = 0;    // a send error or "cancelled", held briefly over the sub line
+
+function liceGetLastMine() {
+  try { return parseInt(localStorage.getItem('swim_lice_last_mine'), 10) || 0; } catch (e) { return 0; }
+}
+function liceSay(msg) { _liceMsg = msg; _liceMsgUntil = Date.now() + 8000; liceRender(); setTimeout(liceRender, 8100); }
+function liceRpc(fn, body, keepalive) {
+  return fetch(`${BB_SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { 'apikey': BB_SUPABASE_KEY, 'Authorization': `Bearer ${BB_SUPABASE_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), keepalive: !!keepalive
+  });
+}
+
+function liceRender() {
+  const strip = document.getElementById('liceStrip'), status = document.getElementById('liceStatus');
+  const sub = document.getElementById('liceSub'), btn = document.getElementById('liceBtn');
+  const how = document.getElementById('liceHow');
+  if (!strip || !status || !sub || !btn || !how) return;
+  const now = Date.now();
+  // Filtered here as well as on the server, so a page left open for days ages them out.
+  const rows = (_liceRows || []).filter(r => LICE_LEVEL[r.level] && now - new Date(r.reported_at).getTime() <= LICE_WINDOW_MS);
+  const n = rows.length;
+  let line;
+  if (n) {
+    strip.className = 'bb-strip community ' + (n >= 3 ? 'bb-alert-2' : 'bb-alert-1');
+    status.textContent = `${n} sea lice report${n > 1 ? 's' : ''} · last 48h`;
+    const last = rows[n - 1], ts = new Date(last.reported_at);
+    line = `Last reported ${bbRelDay(ts)} at ${ts.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' })} · ${LICE_LEVEL[last.level]}`;
+  } else if (now - _liceGoodAt > BB_EMPTY_MAX_MS) {   // never loaded, or an old "none" (§8)
+    strip.className = 'bb-strip community bb-quiet';
+    status.textContent = 'Couldn’t load sea lice reports';
+    line = 'There may be some we can’t show';
+  } else {
+    strip.className = 'bb-strip community bb-quiet';
+    status.textContent = 'No sea lice reported · last 48h';
+    line = 'Got nipped? Tap Report';
+  }
+
+  const left = BB_COOLDOWN - (now - liceGetLastMine());
+  btn.classList.toggle('bb-undo', !!_licePending);
+  btn.disabled = _liceBusy;
+  if (_licePending) {
+    btn.textContent = 'Undo ' + Math.max(0, Math.ceil((_licePending.fireAt - now) / 1000));
+    line = 'Sending “' + LICE_LEVEL[_licePending.level] + '” — tap Undo to cancel';
+  } else if (_liceBusy) {
+    btn.textContent = 'Sending…';
+  } else if (left > 0 && left <= BB_COOLDOWN) {
+    const h = Math.floor(left / 3600000), m = Math.floor((left % 3600000) / 60000);
+    btn.disabled = true;
+    btn.textContent = `Again in ${h > 0 ? h + 'h ' : ''}${m}m`;
+  } else {
+    btn.textContent = how.hidden ? 'Report' : 'Cancel';
+    if (now < _liceMsgUntil) line = _liceMsg;
+  }
+  sub.textContent = line;
+}
+
+async function liceLoad() {
+  try {
+    const res = await liceRpc('sea_lice_recent', {});
+    if (!res.ok) throw new Error('http_' + res.status);
+    _liceRows = await res.json();
+    _liceGoodAt = Date.now();
+  } catch (e) { console.warn('Sea lice fetch failed:', e.message); }   // liceRender says what we still know
+  liceRender();
+}
+
+// The strip's one button: Report opens the choice, Cancel closes it, Undo takes it back.
+function liceReport() {
+  const how = document.getElementById('liceHow');
+  if (_licePending) { liceClearPending(); liceSay('Report cancelled'); return; }
+  if (how) how.hidden = !how.hidden;
+  liceRender();
+}
+function liceClearPending() {
+  if (!_licePending) return;
+  clearTimeout(_licePending.timer); clearInterval(_licePending.tick);
+  _licePending = null;
+}
+function liceSend(level) {
+  if (!LICE_LEVEL[level] || _licePending || _liceBusy) return;
+  document.getElementById('liceHow').hidden = true;
+  _licePending = {
+    level: level, fireAt: Date.now() + LICE_UNDO_MS,
+    timer: setTimeout(() => liceSendNow(false), LICE_UNDO_MS), tick: setInterval(liceRender, 250)
+  };
+  liceRender();
+}
+async function liceSendNow(keepalive) {
+  if (!_licePending) return;
+  const level = _licePending.level;
+  liceClearPending();
+  _liceBusy = true; liceRender();
+  let err = '';
+  try {
+    // _liceDevice is worked out on load, because a closing page has no time to wait for it.
+    const res = await liceRpc('report_sea_lice', { p_level: level, p_device: _liceDevice }, keepalive);
+    if (!res.ok) err = /cooldown_active/.test(await res.text().catch(() => '')) ? 'cooldown' : 'http_' + res.status;
+  } catch (e) { err = e.message || 'network'; }
+  _liceBusy = false;
+  if (!err) {
+    try { localStorage.setItem('swim_lice_last_mine', String(Date.now())); } catch (e) {}
+    await liceLoad();
+  } else {
+    console.warn('Sea lice report failed:', err);
+    liceSay(err === 'cooldown' ? 'Already reported in the last 4 hours' : 'Couldn’t send — tap Report to try again');
+  }
+}
+let _liceDevice = null;
+bbDeviceId().then(id => { _liceDevice = id; });
+// A genuine report is never lost to a closed page: leaving sends it, as with bluebottles.
+window.addEventListener('pagehide', () => liceSendNow(true));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') liceSendNow(true); });
+liceLoad();
+setInterval(liceLoad, BB_CACHE_TTL);
+
+// =============================================================================
 // MARINE-LIFE SIGHTINGS — swimmer species reports (Supabase)
 // Mirrors the bluebottle pattern: a per-device local cooldown plus a
 // server-side cooldown enforced in the report_sightings() RPC (RLS denies
@@ -24779,7 +24930,7 @@ if ('serviceWorker' in navigator) {
     // Directly above the swell map on the page, so directly above it here.
     { key:'wholiveshere', label:"Who Lives Here (species browser link)", sel:'#wlhCard', complete:1, custom:1 },
     { key:'swellmap', label:"Swell + Wind map", sel:'#swellGraphWrap', complete:1, custom:1 },
-    { key:'swimmers', label:"Community (visibility, sightings, stolen bags, Bay Talk, bluebottle reports)", sel:'.community-group', complete:1, custom:1 },
+    { key:'swimmers', label:"Community (visibility, sightings, stolen bags, Bay Talk, bluebottle and sea lice reports)", sel:'.community-group', complete:1, custom:1 },
     // Both map cards moved directly under Swimmers' Corner on the page 30 Aug 2026,
     // so they move here too - this list is ordered to match the page, and the two
     // drifting apart is how the Customise panel starts lying about what it controls.
