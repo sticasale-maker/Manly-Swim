@@ -7,7 +7,7 @@
 -- be looked up again by time from Open-Meteo, as can days with no reports.
 -- Directions: wind and swell are where they come FROM, the current is where it goes TO.
 --
--- Safe to re-run. Phones on the older app keep working: the new arguments are optional.
+-- Safe to re-run. Only adds: nothing existing is removed or replaced.
 
 begin;
 
@@ -23,10 +23,9 @@ alter table public.sea_lice_reports
   add column if not exists current_kmh         float8,
   add column if not exists current_dir         float8;
 
--- Dropped first: two versions side by side would make the old two-argument call ambiguous.
-drop function if exists public.report_sea_lice(text, text);
-
-create or replace function public.report_sea_lice(
+-- A new function beside report_sea_lice, which phones still on the older app keep calling.
+-- Both write the same table, so the 4 h limit holds across the two.
+create or replace function public.report_sea_lice_v2(
   p_level        text,
   p_device       text default null,
   p_current_kmh  float8 default null,
@@ -90,8 +89,8 @@ begin
 end;
 $function$;
 
-revoke all on function public.report_sea_lice(text, text, float8, float8) from public;
-grant execute on function public.report_sea_lice(text, text, float8, float8) to anon, authenticated;
+revoke all on function public.report_sea_lice_v2(text, text, float8, float8) from public;
+grant execute on function public.report_sea_lice_v2(text, text, float8, float8) to anon, authenticated;
 notify pgrst, 'reload schema';
 
 commit;
