@@ -4405,6 +4405,9 @@ try{window._swimFirstOpen=!localStorage.getItem('swim_device_id')&&!/(?:^|;\s*)s
            where and when; never advises about the water. Filled by bbTodayWarn() from the
            same reports the Community strip shows; tap goes to that strip. -->
       <div class="bb-warn" id="bbWarn" data-tab="today" hidden role="button" tabindex="0"></div>
+      <!-- SEA LICE WARNING (2 Jan 2027, per owner): same look and rules as the bluebottle one
+           above. Filled by liceTodayWarn(); tap goes to the Sea lice strip on Community. -->
+      <div class="bb-warn" id="liceWarn" data-tab="today" hidden role="button" tabindex="0"></div>
       <div class="cond-strip" id="verdictBar" role="button" tabindex="0"
            onclick="openNews()"
            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openNews();}"
@@ -18133,14 +18136,15 @@ function bbTodayWarn(reports) {
   el.hidden = false;
 }
 (function () {
-  const go = function () {
-    const strip = document.getElementById('bbSection'); if (!strip) return;
+  const WARN_TO = { bbWarn: 'bbSection', liceWarn: 'liceSection' };   // warning -> the strip it opens
+  const go = function (id) {
+    const strip = document.getElementById(WARN_TO[id]); if (!strip) return;
     try { if (window.showTabFor) window.showTabFor(strip); } catch (e) {}
     setTimeout(function () { try { strip.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} }, 60);
   };
-  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('#bbWarn')) go(); });
+  document.addEventListener('click', function (e) { const w = e.target.closest && e.target.closest('#bbWarn, #liceWarn'); if (w) go(w.id); });
   document.addEventListener('keydown', function (e) {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.id === 'bbWarn') { e.preventDefault(); go(); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && WARN_TO[e.target.id]) { e.preventDefault(); go(e.target.id); }
   });
   // The age is shown in minutes for the first hour, and the 30 h edge has to be
   // met on time, so repaint once a minute from the cache — no refetch.
@@ -18820,6 +18824,7 @@ function liceRender() {
   // Filtered here as well as on the server, so a page left open for days ages them out.
   const rows = (_liceRows || []).filter(r => LICE_LEVEL[r.level] && now - new Date(r.reported_at).getTime() <= LICE_WINDOW_MS);
   const n = rows.length;
+  liceTodayWarn(rows, now);
   let line;
   if (n) {
     strip.className = 'bb-strip community ' + (n >= 3 ? 'bb-alert-2' : 'bb-alert-1');
@@ -18853,6 +18858,20 @@ function liceRender() {
     if (now < _liceMsgUntil) line = _liceMsg;
   }
   sub.textContent = line;
+}
+
+// The Today warning: reports under 30 h old (BB_WARN_MS, as for bluebottles), always with
+// the age of the latest (§8). `rows` are the ones the strip draws, oldest first.
+function liceTodayWarn(rows, now) {
+  const el = document.getElementById('liceWarn'); if (!el) return;
+  const recent = rows.filter(r => now - new Date(r.reported_at).getTime() <= BB_WARN_MS);
+  if (!recent.length) { el.hidden = true; el.innerHTML = ''; return; }
+  const last = recent[recent.length - 1], age = bbAgeText(new Date(last.reported_at).getTime());
+  el.innerHTML = '🦐 <b>Sea lice reported ' + age + '</b> · ' + LICE_LEVEL[last.level] +
+    '<span class="bb-warn-sub">' + (recent.length > 1 ? recent.length + ' reports in the last 30 hours · ' : '') +
+    'See the reports &rsaquo;</span>';
+  el.setAttribute('aria-label', 'Sea lice reported ' + age + ', ' + LICE_LEVEL[last.level] + '. Open the reports.');
+  el.hidden = false;
 }
 
 async function liceLoad() {
@@ -18913,6 +18932,7 @@ window.addEventListener('pagehide', () => liceSendNow(true));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') liceSendNow(true); });
 liceLoad();
 setInterval(liceLoad, BB_CACHE_TTL);
+setInterval(liceRender, 60000);   // keeps the warning's age and its 30 h edge on time
 
 // =============================================================================
 // MARINE-LIFE SIGHTINGS — swimmer species reports (Supabase)
